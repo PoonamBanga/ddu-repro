@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ddu-reproduction"
+version = "0.1.0"
+description = "Reproducibility study of Deep Deterministic Uncertainty (DDU)"
+requires-python = ">=3.9"
+# torch/torchvision are deliberately not listed, so installing on Kaggle/Colab
+# does not replace their preinstalled CUDA builds. See requirements.txt.
+dependencies = ["numpy", "scipy", "scikit-learn"]
+
+[tool.setuptools]
+packages = ["ddu"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
