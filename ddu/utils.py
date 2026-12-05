@@ -38,6 +38,7 @@ def load_model_from_checkpoint(path: str, device="cpu") -> ResNet18:
     ckpt = torch.load(path, map_location=device)
     model = build_model(ckpt["args"])
     model.load_state_dict(ckpt["model"])
+    model.train_args = ckpt["args"]  # evaluate.py needs the seed and holdout to rebuild the training split
     return model.to(device).eval()
 
 

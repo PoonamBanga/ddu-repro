@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
-from ddu.data import get_loader, holdout_split  # noqa: E402
+from ddu.data import get_loader, train_indices  # noqa: E402
 from ddu.utils import build_model, get_device, make_grad_scaler, set_seed  # noqa: E402
 
 
@@ -75,7 +75,7 @@ def main():
     use_amp = device.type == "cuda" and not args.no_amp
     nb = device.type == "cuda"
 
-    train_idx, _ = holdout_split(50000, args.holdout, args.seed)
+    train_idx = train_indices(args.holdout, args.seed)
     train_loader = get_loader("cifar10", args.data_dir, train=True, batch_size=args.batch_size, augment=True,
                               shuffle=True, num_workers=args.num_workers, limit=args.limit, indices=train_idx)
     test_loader = get_loader("cifar10", args.data_dir, train=False, batch_size=512,

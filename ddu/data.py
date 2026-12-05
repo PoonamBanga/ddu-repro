@@ -48,6 +48,15 @@ def holdout_split(n: int, holdout: int, seed: int):
     return sorted(perm[holdout:].tolist()), sorted(perm[:holdout].tolist())
 
 
+def train_indices(holdout: int, seed: int):
+    """The CIFAR-10 training images a run was trained on (None = all 50,000).
+
+    train.py trains on these, and evaluate.py fits the Gaussian density on the same images,
+    as the official code does (its gmm_fit uses train_loader, i.e. without the 10% val split).
+    """
+    return holdout_split(50000, holdout, seed)[0] if holdout else None
+
+
 def get_loader(name: str, root: str, train: bool, batch_size: int, augment: bool = False,
                shuffle: bool = False, num_workers: int = 2, limit: int = 0, indices=None) -> DataLoader:
     ds = get_dataset(name, root, train, augment)

@@ -17,14 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
 
-from ddu.data import get_loader  # noqa: E402
+from ddu.data import get_loader, train_indices  # noqa: E402
 from ddu.gmm import GaussianDensity  # noqa: E402
 from ddu.metrics import (accuracy, entropy, expected_calibration_error, ood_auroc,  # noqa: E402
                          softmax)
 from ddu.utils import extract, get_device, load_model_from_checkpoint  # noqa: E402
 
 EVAL_SETS = {
-    "cifar10_train": ("cifar10", True),   # used only to fit the Gaussians
+    # Used only to fit the Gaussians: the 45k images the model trained on (not the 5k held out),
+    # as in the official code.
+    "cifar10_train": ("cifar10", True),
     "cifar10_test": ("cifar10", False),
     "svhn_test": ("svhn", False),
     "cifar100_test": ("cifar100", False),
@@ -46,6 +48,7 @@ def main():
     (out / "features").mkdir(parents=True, exist_ok=True)
     device = get_device()
     model = load_model_from_checkpoint(args.ckpt, device)
+    fit_idx = train_indices(model.train_args["holdout"], model.train_args["seed"])
 
     data = {}
     for name, (ds, train) in EVAL_SETS.items():
@@ -55,7 +58,8 @@ def main():
             data[name] = (z["logits"], z["features"], z["labels"])
             continue
         loader = get_loader(ds, args.data_dir, train=train, batch_size=args.batch_size,
-                            num_workers=args.num_workers, limit=args.limit)
+                            num_workers=args.num_workers, limit=args.limit,
+                            indices=fit_idx if name == "cifar10_train" else None)
         logits, feats, labels = extract(model, loader, device)
         np.savez(cache, logits=logits, features=feats, labels=labels)
         data[name] = (logits, feats, labels)
@@ -80,6 +84,7 @@ def main():
         "ckpt": args.ckpt,
         "covariance": args.covariance,
         "gda_jitter": gda.jitter_,
+        "gda_fit_images": int(len(train_labels)),
         "test_accuracy": accuracy(test_probs, test_labels),
         "test_ece": expected_calibration_error(test_probs, test_labels),
         "ood_auroc": {
