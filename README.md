@@ -1,56 +1,66 @@
 # A Reproducibility Study of Deep Deterministic Uncertainty (DDU)
 
-Independent check of three claims from Mukhoti, van Amersfoort, Torr & Gal,
-*Deep Deterministic Uncertainty: A New Simple Baseline*, CVPR 2023 (arXiv 2102.11582).
-Official code: github.com/omegafragger/DDU.
+An independent check of the main claims of Mukhoti, van Amersfoort, Torr & Gal,
+*Deep Deterministic Uncertainty: A New Simple Baseline*, CVPR 2023
+([arXiv 2102.11582](https://arxiv.org/abs/2102.11582)).
+Official code: [github.com/omegafragger/DDU](https://github.com/omegafragger/DDU).
+
+**In one line:** DDU says a single network can estimate uncertainty about as well as a deep
+ensemble, provided its feature space is well behaved (spectral normalisation + residual
+connections) and you fit a Gaussian density on its features. This repo re-implements that with
+ResNet-18 on CIFAR-10 and checks whether the claims hold.
+
+## Contents
+
+- [Claims tested](#claims-tested)
+- [Status](#status)
+- [Results](#results)
+- [How to run](#how-to-run)
+- [Differences from the paper](#differences-from-the-paper)
+- [Problems & fixes log](#problems--fixes-log)
+- [Repository layout](#repository-layout)
+- [Claim 3: Dirty-MNIST (not built yet)](#claim-3-dirty-mnist-not-built-yet)
+
+## Claims tested
 
 | Claim | What we test | Script |
 |---|---|---|
 | 1 | Feature density from a spectrally normalised network detects OOD (CIFAR-10 vs SVHN, vs CIFAR-100) about as well as a deep ensemble | `evaluate.py`, `evaluate_ensemble.py` |
-| 2 | Spectral normalisation is necessary; without it, density degrades | `evaluate.py` on the no-SN runs |
-| 3 | Softmax entropy captures aleatoric uncertainty, feature density captures epistemic | **To do:** needs Dirty-MNIST (see below) |
+| 2 | Spectral normalisation is necessary; without it, density-based OOD detection gets worse | `evaluate.py` on the no-SN runs |
+| 3 | Softmax entropy captures aleatoric uncertainty, feature density captures epistemic | **To do:** needs Dirty-MNIST (see the last section) |
 
 ## Status
 
-- [x] Implementation matched to the official code (see `report/hyperparameters.md`). Re-check it yourself.
-- [ ] 6 training runs (SN / no SN × 3 seeds) on Kaggle
-- [ ] Evaluate each run, then the ensemble
+- [x] Implementation matched to the official code (see [`report/hyperparameters.md`](report/hyperparameters.md))
+- [x] Unit tests pass on CPU (18 tests)
+- [ ] First training run (`sn_seed0`) on Kaggle, measure time per epoch
+- [ ] Remaining 5 training runs (SN / no SN × 3 seeds)
+- [ ] Evaluate each run, then the ensemble, then summarise
 - [ ] Claim 3 experiment
-- [ ] Write `report/REPORT.md`
+- [ ] Write [`report/REPORT.md`](report/REPORT.md)
 
-## Layout
+## Results
 
-```
-ddu/
-  models.py     ResNet-18 as in the official net/resnet.py: conv-operator spectral norm for 3x3
-                convs, matrix SN for 1x1, optional "-mod" (LeakyReLU + avg-pool shortcuts)
-  gmm.py        class-conditional Gaussian density (shared with failure-transfer)
-  data.py       CIFAR-10 / SVHN / CIFAR-100 loaders, official normalisation, 45k/5k split
-  metrics.py    entropy, AUROC, ECE
-  utils.py      seeding, checkpoint loading, feature extraction
-scripts/
-  train.py              one training run (resumable)
-  evaluate.py           accuracy, ECE, OOD AUROC; caches logits and features
-  evaluate_ensemble.py  deep-ensemble baseline from cached logits
-  summarise.py          mean ± std over seeds
-notebooks/kaggle_train.ipynb   runs the GPU steps on Kaggle
-report/                        hyperparameter comparison, paper target numbers, report template
-tests/                         CPU unit tests (pytest), incl. exact checks of the spectral norm bound
-```
+*No results yet.* Every number here will be copied from the output of `scripts/summarise.py`,
+never typed by hand. The paper's target numbers are in
+[`report/hyperparameters.md`](report/hyperparameters.md#target-numbers-paper-v3-table-1-wideresnet-28-10-cifar-10).
 
-## Running it
+## How to run
 
-**On your Mac** (code and tests only):
+### On a laptop (code and tests only)
 
 ```bash
-cd ~/research/ddu-reproduction
-../.venv/bin/pytest -q
-../.venv/bin/python scripts/train.py --spectral-norm --mod --epochs 1 --limit 256 --out runs/smoke   # CPU smoke test
+pip install -r requirements.txt
+pytest -q
+python scripts/train.py --spectral-norm --mod --epochs 1 --limit 256 --out runs/smoke   # CPU smoke test
 ```
 
-**On Kaggle** (training): push this folder to a public GitHub repo, then open
-`notebooks/kaggle_train.ipynb` on Kaggle. Turn on *GPU* and *Internet* in the
-notebook settings (Internet needs a phone-verified Kaggle account).
+### On Kaggle (training)
+
+Open [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) on Kaggle. In the notebook
+settings turn on **GPU** and **Internet** (Internet needs a phone-verified Kaggle account).
+Set `RUN` in the first cell, then **Save Version → Save & Run All (Commit)**. Download
+`runs/` and `results/` from the version's Output tab.
 
 The six runs. Both arms use `--mod`, as in the official DDU command, so only SN differs:
 
@@ -71,22 +81,57 @@ python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"
 python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"
 ```
 
-**Time budget:** 350 epochs of ResNet-18 with mixed precision. The conv spectral norm
-adds two extra convolutions per layer per step, so measure the first run's time per epoch
-(printed as `elapsed_s`) before planning the quota. Training resumes from `last.pt` if a
-session ends.
+**Time budget:** 350 epochs of ResNet-18 with mixed precision. The conv spectral norm adds two
+extra convolutions per layer per step, so check the first run's time per epoch (`elapsed_s` in
+`log.jsonl`) before planning the rest of the GPU quota. Kaggle sessions stop after 12 hours.
 
-## Deviations from the paper (put all of these in the report)
+## Differences from the paper
 
-1. **Architecture:** ResNet-18 instead of WideResNet-28-10 (compute).
+All of these go in the report.
+
+1. **Architecture:** ResNet-18 instead of WideResNet-28-10, to save compute.
 2. **Ensemble:** 3 members instead of 5; **3 seeds** instead of 25 runs.
-3. **Train/val split:** 45k/5k like the official code, but with different random indices.
-4. **Density:** we include class priors in the mixture; the official code does not. With
-   balanced CIFAR-10 classes this is a constant shift and does not change AUROC.
-5. **Paper vs README:** the official README's SVHN AUROC for DDU (98.09) differs from paper v3
-   (97.86). Say which one you compare against.
+3. **Train/val split:** 45k/5k like the official code, but different random indices. The Gaussian
+   density is fitted on the same 45k training images, as in the official code.
+4. **Density:** we include class priors in the mixture; the official code does not. With balanced
+   CIFAR-10 classes this is a constant shift and does not change AUROC.
+5. **Paper vs official README:** the README's SVHN AUROC for DDU (98.09) differs from paper v3
+   (97.86). The report must say which one we compare against.
+6. **Mixed precision:** we train with float16 autocast to save GPU time; the official code does
+   not. The spectral norm itself is always computed in float32.
 
-## Claim 3 (not built yet)
+## Problems & fixes log
+
+Every problem we hit, what caused it and how it was fixed. Newest first.
+
+| Date | Problem | Cause | Fix | Status |
+|---|---|---|---|---|
+| 5 Dec 2026 | Resuming a run on Kaggle would restart from epoch 0 | Each Kaggle "Save & Run All" starts with an empty `/kaggle/working`, so `last.pt` from the previous session is gone | Not needed unless one run takes more than 12 h. If it does: attach the previous version's output as an input and copy `last.pt` back before training | Open: waiting for the first run's time per epoch |
+| 5 Dec 2026 | Gaussian density fitted on all 50k CIFAR-10 training images, including the 5k the model never trained on | `evaluate.py` loaded the full training set; the official code fits on the 45k training split only | `evaluate.py` rebuilds the 45k split from the seed and holdout saved in the checkpoint; `train.py` and `evaluate.py` share one helper (`ddu.data.train_indices`); 4 new tests | Fixed in `c4a9d2e` |
+| 26 Nov 2026 | Training on a Mac GPU (Apple MPS) reported a loss of exactly 0, silently | `non_blocking=True` copies to MPS can read memory that was already freed, so the labels were garbage | Use `non_blocking` only on CUDA | Fixed before first commit |
+| 26 Nov 2026 | Resuming training from `last.pt` crashed | `torch.load(..., map_location=device)` moved the saved CPU random-number state onto the GPU, and `torch.set_rng_state` only accepts a CPU tensor | Move it back with `.cpu()` before restoring | Fixed before first commit |
+
+## Repository layout
+
+```
+ddu/
+  models.py     ResNet-18 as in the official net/resnet.py: conv-operator spectral norm for 3x3
+                convs, matrix SN for 1x1, optional "-mod" (LeakyReLU + avg-pool shortcuts)
+  gmm.py        class-conditional Gaussian density (shared with failure-transfer)
+  data.py       CIFAR-10 / SVHN / CIFAR-100 loaders, official normalisation, 45k/5k split
+  metrics.py    entropy, AUROC, ECE
+  utils.py      seeding, checkpoint loading, feature extraction
+scripts/
+  train.py              one training run (resumable)
+  evaluate.py           accuracy, ECE, OOD AUROC; caches logits and features
+  evaluate_ensemble.py  deep-ensemble baseline from cached logits
+  summarise.py          mean ± std over seeds
+notebooks/kaggle_train.ipynb   runs the GPU steps on Kaggle
+report/                        hyperparameter comparison, paper target numbers, report template
+tests/                         CPU unit tests (pytest), incl. exact checks of the spectral norm bound
+```
+
+## Claim 3: Dirty-MNIST (not built yet)
 
 The official README says to download Ambiguous-MNIST (`amnist_labels.pt`, `amnist_samples.pt`)
 from the `data-v0.6.0` release of github.com/BlackHC/ddu_dirty_mnist. Dirty-MNIST = MNIST +
@@ -96,8 +141,13 @@ ResNet-18 there with `-sn --coeff 3.0` (no `-mod`). The official `evaluate.py` h
 Dirty-MNIST path; the figure comes from a notebook. The expected pattern: softmax entropy is
 high on ambiguous digits *and* on OOD, while feature density is low only on OOD.
 
-## Using this in Project 1
+## Use in the failure-transfer project
 
-`ddu/gmm.py` is copied verbatim into `failure-transfer/ftransfer/gmm.py`. The
-ImageNet models in Project 1 were not trained with spectral normalisation, so
-there it is "DDU-style feature density", not DDU. Say so in the paper.
+`ddu/gmm.py` is copied verbatim into
+[failure-transfer](https://github.com/PoonamBanga/failure-transfer) (`ftransfer/gmm.py`). The
+ImageNet models there were not trained with spectral normalisation, so there it is "DDU-style
+feature density", not DDU.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
