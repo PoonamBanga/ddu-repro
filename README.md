@@ -33,7 +33,7 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 
 - [x] Implementation matched to the official code (see [`report/hyperparameters.md`](report/hyperparameters.md))
 - [x] Unit tests pass on CPU (18 tests)
-- [ ] First training run (`sn_seed0`) on Kaggle, measure time per epoch
+- [x] First training run (`sn_seed0`) on Kaggle, measure time per epoch (~23.6 s/epoch on a T4, ~2.6 h per run)
 - [ ] Remaining 5 training runs (SN / no SN × 3 seeds)
 - [ ] Evaluate each run, then the ensemble, then summarise
 - [ ] Claim 3 experiment
@@ -106,7 +106,8 @@ Every problem we hit, what caused it and how it was fixed. Newest first.
 
 | Date | Problem | Cause | Fix | Status |
 |---|---|---|---|---|
-| 5 Dec 2026 | Resuming a run on Kaggle would restart from epoch 0 | Each Kaggle "Save & Run All" starts with an empty `/kaggle/working`, so `last.pt` from the previous session is gone | Not needed unless one run takes more than 12 h. If it does: attach the previous version's output as an input and copy `last.pt` back before training | Open: waiting for the first run's time per epoch |
+| 8 Dec 2026 | Kaggle CLI wouldn't log in with the new API token: `Could not find kaggle.json` | Kaggle now issues `KGAT_...` access tokens (saved in `~/.kaggle/access_token`), but only newer `kaggle` releases read them. Those need Python ≥ 3.11, so pip in the Python 3.9 venv installed the old 1.7.4.5, which only knows `kaggle.json`. The newer release (2.2.5) also failed to import because it uses the `six` package without listing it as a dependency | Install the CLI outside the venv with its own Python: `uv tool install --python 3.12 --with six kaggle` | Fixed |
+| 5 Dec 2026 | Resuming a run on Kaggle would restart from epoch 0 | Each Kaggle "Save & Run All" starts with an empty `/kaggle/working`, so `last.pt` from the previous session is gone | Not needed unless one run takes more than 12 h. If it does: attach the previous version's output as an input and copy `last.pt` back before training | Not needed: `sn_seed0` took ~2.6 h on a T4 (8 Dec) |
 | 5 Dec 2026 | Gaussian density fitted on all 50k CIFAR-10 training images, including the 5k the model never trained on | `evaluate.py` loaded the full training set; the official code fits on the 45k training split only | `evaluate.py` rebuilds the 45k split from the seed and holdout saved in the checkpoint; `train.py` and `evaluate.py` share one helper (`ddu.data.train_indices`); 4 new tests | Fixed in `c4a9d2e` |
 | 26 Nov 2026 | Training on a Mac GPU (Apple MPS) reported a loss of exactly 0, silently | `non_blocking=True` copies to MPS can read memory that was already freed, so the labels were garbage | Use `non_blocking` only on CUDA | Fixed before first commit |
 | 26 Nov 2026 | Resuming training from `last.pt` crashed | `torch.load(..., map_location=device)` moved the saved CPU random-number state onto the GPU, and `torch.set_rng_state` only accepts a CPU tensor | Move it back with `.cpu()` before restoring | Fixed before first commit |
