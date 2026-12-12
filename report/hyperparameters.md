@@ -28,6 +28,7 @@ and fill in any blank cells.
 | GDA jitter | | try 0, double-tiny, 1e-308 … 1e-1 in order | same list (+1, 10, 100 as last resort) |
 | Epistemic score | GMM density | logsumexp of class log-densities, no prior | log-density with class priors (constant shift with balanced classes) |
 | Aleatoric score | softmax entropy | softmax entropy | same |
+| ECE: before or after temperature scaling | **After** for Table 1: §4.2 says it reports "test set ECE after temperature scaling". How the temperature is tuned is not stated. Appendix F.6, Table 11 gives Softmax WRN-28-10 ECE 2.29 ± 0.02 (with SN: 2.23 ± 0.03) at the same accuracy as Table 1 (95.98), with no word on temperature scaling. Our reading, not stated in the paper: Table 11 is before scaling | **Both**: `ece` before and `t_ece` after, both saved (`evaluate.py`). Temperature from a grid T = 0.1, 0.2, …, 10.0 minimising NLL on the 5k validation split (`utils/temperature_scaling.py`). 15 equal-width bins (`metrics/calibration_metrics.py`) | **Before only**: `test_ece` in `evaluate.py`, no temperature scaling; 15 equal-width bins, same bin edges. So our 2.55 % (`sn_seed0`) compares with Table 11's 2.23–2.29, not with Table 1's 0.85 |
 | Ensemble size | 5 | 5 | **3** (deviation for compute) |
 | Runs averaged | 25 (Table 1 caption) | `--runs` default 5 | **3 seeds** (deviation) |
 

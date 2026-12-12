@@ -1,5 +1,7 @@
 data/
-runs/
+# Track each run's training log, nothing else from runs/ (checkpoints are hundreds of MB).
+runs/*/*
+!runs/*/log.jsonl
 results/*/features/
 *.pt
 __pycache__/

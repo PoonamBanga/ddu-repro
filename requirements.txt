@@ -4,4 +4,5 @@ torchvision>=0.15
 numpy
 scipy
 scikit-learn
+matplotlib
 pytest

@@ -27,7 +27,8 @@ def main():
     print(f"{args.label} (n={len(runs)} runs)")
     for k, v in rows.items():
         v = np.asarray(v) * 100
-        print(f"  {k:48s} {v.mean():6.2f} ± {v.std(ddof=1) if len(v) > 1 else 0:5.2f}")
+        std = f"{v.std(ddof=1):5.2f}" if len(v) > 1 else "  n/a"  # one run has no spread; don't print 0.00
+        print(f"  {k:48s} {v.mean():6.2f} ± {std}")
 
 
 if __name__ == "__main__":
