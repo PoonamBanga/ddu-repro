@@ -1,4 +1,4 @@
-"""ResNet-18 for 32x32 CIFAR images, following the official DDU code
+"""ResNet-18 for 32x32 CIFAR images (and 28x28 MNIST images, for Claim 3), following the official DDU code
 (github.com/omegafragger/DDU, net/resnet.py and net/spectral_normalization/).
 
 DDU constrains the feature extractor so feature-space distances are meaningful:
@@ -17,10 +17,18 @@ As in the official code:
     Their README trains DDU with "-sn -mod --coeff 3.0".
   * Power iteration runs only in training mode, one step per forward pass.
 
+MNIST (in_channels=1, input_size=28): as the official `mnist=True` branch, the first conv takes
+one channel and the spectral norms are computed for 28x28 inputs, so the stages see 28, 28, 14, 7
+pixels and the last stage outputs 4x4 (7 -> 4 with stride 2). Sizes are rounded up after a
+stride, as in the official _make_layer (math.ceil); for CIFAR-10 every size is even, so this
+changes nothing there.
+
 Known deviation: the paper's CIFAR-10 model is WideResNet-28-10 (their README's
 command uses --model wide_resnet). We use their ResNet-18 to save compute.
 """
 from __future__ import annotations
+
+import math
 
 import torch
 import torch.nn as nn
@@ -133,7 +141,7 @@ class BasicBlock(nn.Module):
         self.activation = F.leaky_relu if mod else F.relu
         self.conv1 = make_conv(in_planes, planes, 3, stride, input_size, **sn)
         self.bn1 = nn.BatchNorm2d(planes)
-        self.conv2 = make_conv(planes, planes, 3, 1, input_size // stride, **sn)
+        self.conv2 = make_conv(planes, planes, 3, 1, math.ceil(input_size / stride), **sn)
         self.bn2 = nn.BatchNorm2d(planes)
         self.shortcut = nn.Sequential()
         if stride != 1 or in_planes != planes:
@@ -151,17 +159,18 @@ class BasicBlock(nn.Module):
 
 class ResNet18(nn.Module):
     def __init__(self, num_classes: int = 10, spectral_norm: bool = False, mod: bool = False,
-                 coeff: float = 3.0, n_power_iterations: int = 1):
+                 coeff: float = 3.0, n_power_iterations: int = 1, in_channels: int = 3, input_size: int = 32):
         super().__init__()
         sn = dict(spectral_norm=spectral_norm, coeff=coeff, n_power_iterations=n_power_iterations)
         self.activation = F.leaky_relu if mod else F.relu
-        self.conv1 = make_conv(3, 64, 3, 1, 32, **sn)
+        self.conv1 = make_conv(in_channels, 64, 3, 1, input_size, **sn)
         self.bn1 = nn.BatchNorm2d(64)
-        layers, in_planes, size = [], 64, 32
+        layers, in_planes, size = [], 64, input_size
         for planes, stride in [(64, 1), (128, 2), (256, 2), (512, 2)]:
+            out_size = math.ceil(size / stride)
             layers.append(nn.Sequential(BasicBlock(in_planes, planes, stride, size, sn, mod),
-                                        BasicBlock(planes, planes, 1, size // stride, sn, mod)))
-            in_planes, size = planes, size // stride
+                                        BasicBlock(planes, planes, 1, out_size, sn, mod)))
+            in_planes, size = planes, out_size
         self.layers = nn.Sequential(*layers)
         self.fc = nn.Linear(512, num_classes)  # not spectrally normalised, as in the official code
         self.feature_dim = 512

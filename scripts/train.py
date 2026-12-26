@@ -1,4 +1,5 @@
-"""Train ResNet-18 on CIFAR-10, with or without spectral normalisation.
+"""Train ResNet-18 on CIFAR-10 (Claims 1, 2) or Dirty-MNIST (Claim 3), with or without
+spectral normalisation.
 
 Resumable: if <out>/last.pt exists, training continues from it. This matters on
 Kaggle, where sessions have time limits.
@@ -6,6 +7,8 @@ Kaggle, where sessions have time limits.
 Example (one of the six runs; both arms use --mod so only SN differs):
     python scripts/train.py --spectral-norm --mod --seed 0 --out runs/sn_seed0
     python scripts/train.py --mod --seed 0 --out runs/nosn_seed0
+Claim 3 (official README command: "-sn --coeff 3.0", no "-mod"):
+    python scripts/train.py --dataset dirty_mnist --spectral-norm --seed 0 --out runs/dmnist_sn_seed0
 Smoke test on CPU:
     python scripts/train.py --epochs 1 --limit 256 --out runs/smoke
 """
@@ -22,12 +25,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
-from ddu.data import get_loader, train_indices  # noqa: E402
+from ddu.data import TRAIN_SIZES, get_loader, train_indices  # noqa: E402
 from ddu.utils import build_model, get_device, make_grad_scaler, set_seed  # noqa: E402
+
+DATASET_DEFAULTS = {
+    "cifar10": {"epochs": 350, "milestones": [150, 250], "holdout": 5000},
+    "dirty_mnist": {"epochs": 50, "milestones": [25, 40], "holdout": 12000},
+}
+# Logged as test_acc: CIFAR-10 test, or MNIST test for Dirty-MNIST (accuracy on the ambiguous
+# digits is limited by their label noise, so MNIST shows training progress more clearly).
+TEST_SETS = {"cifar10": "cifar10", "dirty_mnist": "mnist"}
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dataset", default="cifar10", choices=list(DATASET_DEFAULTS))
     p.add_argument("--spectral-norm", action="store_true", help="'-sn' in the official code")
     p.add_argument("--mod", action="store_true",
                    help="'-mod' in the official code: LeakyReLU + average-pool shortcuts. Their DDU command uses it.")
@@ -35,11 +47,14 @@ def parse_args():
     # Defaults match the official code (utils/args.py, train.py) and paper appendix D.2:
     # SGD, lr 0.1, momentum 0.9, no Nesterov, weight decay 5e-4, 350 epochs, x0.1 at 150 and 250,
     # batch 128, mean cross-entropy, 45k/5k train/validation split.
-    p.add_argument("--epochs", type=int, default=350)
+    # Dirty-MNIST: paper appendix D.1 says 50 epochs, x0.1 at 25 and 40 (the official code's defaults
+    # would give 350 epochs; we follow the paper), and the official loader holds out 10% (12k of 120k).
+    # --epochs, --milestones and --holdout default to the dataset's values in DATASET_DEFAULTS.
+    p.add_argument("--epochs", type=int, default=None)
     p.add_argument("--lr", type=float, default=0.1)
     p.add_argument("--momentum", type=float, default=0.9)
     p.add_argument("--weight-decay", type=float, default=5e-4)
-    p.add_argument("--milestones", type=int, nargs="+", default=[150, 250])
+    p.add_argument("--milestones", type=int, nargs="+", default=None)
     p.add_argument("--gamma", type=float, default=0.1)
     p.add_argument("--batch-size", type=int, default=128)
     p.add_argument("--seed", type=int, default=0)
@@ -49,10 +64,14 @@ def parse_args():
     p.add_argument("--no-amp", action="store_true", help="disable mixed precision")
     p.add_argument("--save-every", type=int, default=5)
     p.add_argument("--eval-every", type=int, default=10)
-    p.add_argument("--holdout", type=int, default=5000,
-                   help="training images held out as validation, as in the official code (0 = train on all 50k)")
+    p.add_argument("--holdout", type=int, default=None,
+                   help="training images held out as validation, as in the official code (0 = train on all)")
     p.add_argument("--limit", type=int, default=0, help="use only N train/test images (smoke tests)")
-    return p.parse_args()
+    args = p.parse_args()
+    for k, v in DATASET_DEFAULTS[args.dataset].items():
+        if getattr(args, k) is None:
+            setattr(args, k, v)
+    return args
 
 
 @torch.no_grad()
@@ -75,10 +94,11 @@ def main():
     use_amp = device.type == "cuda" and not args.no_amp
     nb = device.type == "cuda"
 
-    train_idx = train_indices(args.holdout, args.seed)
-    train_loader = get_loader("cifar10", args.data_dir, train=True, batch_size=args.batch_size, augment=True,
-                              shuffle=True, num_workers=args.num_workers, limit=args.limit, indices=train_idx)
-    test_loader = get_loader("cifar10", args.data_dir, train=False, batch_size=512,
+    train_idx = train_indices(args.holdout, args.seed, TRAIN_SIZES[args.dataset])
+    train_loader = get_loader(args.dataset, args.data_dir, train=True, batch_size=args.batch_size,
+                              augment=args.dataset == "cifar10", shuffle=True, num_workers=args.num_workers,
+                              limit=args.limit, indices=train_idx)
+    test_loader = get_loader(TEST_SETS[args.dataset], args.data_dir, train=False, batch_size=512,
                              num_workers=args.num_workers, limit=args.limit)
 
     model = build_model(vars(args)).to(device)

@@ -45,3 +45,28 @@ Discrepancy to mention: the official README lists DDU's CIFAR-10 vs SVHN AUROC a
 while paper v3 Table 1 says 97.86 ± 0.19. With ResNet-18 instead of WRN-28-10, expect
 somewhat different absolute numbers. The claims are about the *pattern* (DDU ≈ ensemble;
 SN matters), so judge reproduction against the pattern.
+
+## Target numbers: Claim 3 (paper v3, Table 9, Dirty-MNIST)
+
+ECE on the Dirty-MNIST test set; AUROC for Dirty-MNIST test (in-distribution) vs Fashion-MNIST (OOD).
+No ± given.
+
+| Model | ECE | AUROC softmax entropy | AUROC feature density |
+|---|---|---|---|
+| LeNet | 2.22 | 84.23 | 71.41 |
+| VGG-16 | 2.11 | 84.04 | 89.01 |
+| ResNet-18 + SN (DDU) | 2.34 | 83.01 | 99.91 |
+
+Dirty-MNIST settings (paper appendix D.1 and the official code):
+
+| Setting | Paper | Official code | Ours |
+|---|---|---|---|
+| Epochs | 50 | 350 (default; README passes none) | 50 |
+| LR schedule | 0.1, ÷10 at 25 and 40 | ÷10 at 150 and 250 | ÷10 at 25 and 40 |
+| Optimiser | SGD, momentum 0.9 | SGD, momentum 0.9, weight decay 5e-4 | same as the code |
+| Batch size | not given | 128 | 128 |
+| SN coefficient | 3 | 3.0 | 3.0 |
+| `-mod` | not given | off in the README command | off |
+| Validation split | not given | 10% of 120k, `val_seed=1` | 12k, seeded by the run seed |
+| Ambiguous-MNIST noise | not given | none (DDU's copy of the loader) | none |
+

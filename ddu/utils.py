@@ -29,9 +29,15 @@ def make_grad_scaler(enabled: bool):
     return torch.cuda.amp.GradScaler(enabled=enabled)
 
 
+# Input shape per training dataset: (channels, pixels).
+INPUT_SHAPES = {"cifar10": (3, 32), "dirty_mnist": (1, 28)}
+
+
 def build_model(args: dict) -> ResNet18:
+    # Checkpoints from before Claim 3 have no "dataset": they are all CIFAR-10.
+    in_channels, input_size = INPUT_SHAPES[args.get("dataset", "cifar10")]
     return ResNet18(num_classes=10, spectral_norm=args["spectral_norm"], mod=args.get("mod", False),
-                    coeff=args["coeff"])
+                    coeff=args["coeff"], in_channels=in_channels, input_size=input_size)
 
 
 def load_model_from_checkpoint(path: str, device="cpu") -> ResNet18:

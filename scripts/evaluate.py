@@ -48,6 +48,8 @@ def main():
     (out / "features").mkdir(parents=True, exist_ok=True)
     device = get_device()
     model = load_model_from_checkpoint(args.ckpt, device)
+    if model.train_args.get("dataset", "cifar10") != "cifar10":
+        sys.exit(f"{args.ckpt} was trained on {model.train_args['dataset']}: use scripts/evaluate_dirty_mnist.py")
     fit_idx = train_indices(model.train_args["holdout"], model.train_args["seed"])
 
     data = {}

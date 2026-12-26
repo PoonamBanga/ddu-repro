@@ -65,10 +65,12 @@ plt.rcParams.update({
 
 
 def arm_of(name: str) -> str:
+    base = name[len("dmnist_"):] if name.startswith("dmnist_") else name  # Claim 3 runs: dmnist_sn_seed0
     for arm in ARMS:
-        if name.startswith(arm + "_"):
+        if base.startswith(arm + "_"):
             return arm
-    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' to tell its arm")
+    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (or 'dmnist_sn_', 'dmnist_nosn_') "
+                     "to tell its arm")
 
 
 @dataclass
