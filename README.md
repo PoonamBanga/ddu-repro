@@ -19,7 +19,7 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 - [Differences from the paper](#differences-from-the-paper)
 - [Problems & fixes log](#problems--fixes-log)
 - [Repository layout](#repository-layout)
-- [Claim 3: Dirty-MNIST (not built yet)](#claim-3-dirty-mnist-not-built-yet)
+- [Claim 3: Dirty-MNIST](#claim-3-dirty-mnist)
 
 ## Claims tested
 
@@ -27,16 +27,18 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 |---|---|---|
 | 1 | Feature density from a spectrally normalised network detects OOD (CIFAR-10 vs SVHN, vs CIFAR-100) about as well as a deep ensemble | `evaluate.py`, `evaluate_ensemble.py` |
 | 2 | Spectral normalisation is necessary; without it, density-based OOD detection gets worse | `evaluate.py` on the no-SN runs |
-| 3 | Softmax entropy captures aleatoric uncertainty, feature density captures epistemic | **To do:** needs Dirty-MNIST (see the last section) |
+| 3 | Softmax entropy captures aleatoric uncertainty (ambiguous digits), feature density captures epistemic (Fashion-MNIST) | `evaluate_dirty_mnist.py`, `plot_dirty_mnist.py` (see [Claim 3](#claim-3-dirty-mnist)) |
 
 ## Status
 
 - [x] Implementation matched to the official code (see [`report/hyperparameters.md`](report/hyperparameters.md))
-- [x] Unit tests pass on CPU (20 tests)
+- [x] Unit tests pass on CPU (38 tests)
 - [x] First training run (`sn_seed0`) on Kaggle, measure time per epoch (~23.6 s/epoch on a T4, ~2.6 h per run)
-- [ ] Remaining 5 training runs (SN / no SN × 3 seeds)
+- [x] Second run (`nosn_seed0`): ~20.0 s/epoch on a T4, ~1.95 h of training
+- [ ] Remaining 4 training runs (`sn_seed1`, `sn_seed2`, `nosn_seed1`, `nosn_seed2`)
 - [ ] Evaluate each run, then the ensemble, then summarise
-- [ ] Claim 3 experiment
+- [x] Claim 3 code: Dirty-MNIST data, 1-channel ResNet-18, evaluation and figures; tested end to end on fake data
+- [ ] Claim 3: check the real Ambiguous-MNIST download, then the Dirty-MNIST runs (SN / no SN × 3 seeds)
 - [ ] Write [`report/REPORT.md`](report/REPORT.md)
 
 ## Results
@@ -45,11 +47,13 @@ Every number here is copied from the output of a script, never typed by hand. Th
 numbers are in
 [`report/hyperparameters.md`](report/hyperparameters.md#target-numbers-paper-v3-table-1-wideresnet-28-10-cifar-10).
 
-### Preliminary, 1 of 3 seeds
+### Preliminary, seed 0 of each arm
 
-Only `sn_seed0` has finished; the no-SN runs and the ensemble are still to come, so there is no
-spread across seeds and no comparison for Claims 1 and 2 yet. Output of
-`python scripts/summarise.py results/sn_seed0 --label "ResNet-18 + SN"`, unedited (values in %):
+`sn_seed0` and `nosn_seed0` have finished; seeds 1 and 2 of both arms and the ensemble are still
+to come. With one run per arm there is no spread across seeds yet, so the gap between SN and no SN
+cannot be told apart from seed-to-seed noise: it is not evidence for or against Claim 2 yet. Output
+of `python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"` and
+`python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"`, unedited (values in %):
 
 ```
 ResNet-18 + SN (n=1 runs)
@@ -61,14 +65,29 @@ ResNet-18 + SN (n=1 runs)
   auroc[cifar100_test][softmax_entropy]             89.16 ±   n/a
   auroc[cifar100_test][msp]                         88.88 ±   n/a
   auroc[cifar100_test][gda_density]                 90.45 ±   n/a
+ResNet-18, no SN (n=1 runs)
+  test_accuracy                                     94.93 ±   n/a
+  test_ece                                           2.57 ±   n/a
+  auroc[svhn_test][softmax_entropy]                 94.35 ±   n/a
+  auroc[svhn_test][msp]                             93.82 ±   n/a
+  auroc[svhn_test][gda_density]                     95.03 ±   n/a
+  auroc[cifar100_test][softmax_entropy]             89.06 ±   n/a
+  auroc[cifar100_test][msp]                         88.76 ±   n/a
+  auroc[cifar100_test][gda_density]                 90.15 ±   n/a
 ```
+
+So far the direction matches the paper: GDA density beats both softmax scores in both arms, and
+the SN run is ahead of the no-SN run on every OOD score, most on CIFAR-10 vs SVHN with GDA
+density. The two runs differ only in `--spectral-norm`; all other training arguments saved in
+the checkpoints are identical.
 
 Our ECE is computed **before** temperature scaling, while the paper's Table 1 ECE is **after** it,
 so the two are not comparable; see the ECE row in
 [`report/hyperparameters.md`](report/hyperparameters.md).
 
-Figures from `python scripts/plot.py runs/sn_seed0`. Rerun it with every finished run (see
-[How to run](#how-to-run)) and the figures fill in:
+Figures from `python scripts/plot.py runs/sn_seed* runs/nosn_seed* --ensemble results/ensemble_nosn`
+(the ensemble does not exist yet, so `auroc_summary.png` is skipped). Rerun it with every finished
+run (see [How to run](#how-to-run)) and the figures fill in:
 
 ![Training curves](report/figures/training.png)
 
@@ -84,12 +103,14 @@ per run: SN in the top row, no SN below it (Claim 2).*
 
 ![sn_seed0 ROC curves](report/figures/roc_sn_seed0.png)
 
+![nosn_seed0 ROC curves](report/figures/roc_nosn_seed0.png)
+
 *ROC curves for detecting OOD inputs with softmax entropy, max softmax probability and GDA density.
-The AUROCs in the legends are recomputed from the cached features and checked against
-`results/sn_seed0/results.json`.*
+The AUROCs in the legends are recomputed from the cached features and checked against each run's
+`results.json`.*
 
 The AUROC summary for Claims 1 and 2 (mean ± std over seeds for SN vs no SN vs the ensemble,
-`report/figures/auroc_summary.png`) is drawn once the no-SN runs and the ensemble are evaluated.
+`report/figures/auroc_summary.png`) is drawn once the ensemble of the three no-SN runs is evaluated.
 
 ## How to run
 
@@ -133,6 +154,21 @@ python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"
 python scripts/plot.py runs/sn_seed* runs/nosn_seed* --ensemble results/ensemble_nosn   # -> report/figures/
 ```
 
+Claim 3, Dirty-MNIST. The official command trains ResNet-18 with `-sn --coeff 3.0` and no `-mod`;
+the no-SN arm is our addition, as a contrast:
+
+```bash
+for seed in 0 1 2; do
+  python scripts/train.py --dataset dirty_mnist --spectral-norm --seed $seed --out runs/dmnist_sn_seed$seed
+  python scripts/train.py --dataset dirty_mnist                 --seed $seed --out runs/dmnist_nosn_seed$seed
+done
+python scripts/evaluate_dirty_mnist.py --ckpt runs/dmnist_sn_seed0/final.pt --out results/dmnist_sn_seed0
+# ...repeat for all six...
+python scripts/summarise.py results/dmnist_sn_seed* --label "Dirty-MNIST, ResNet-18 + SN"
+python scripts/summarise.py results/dmnist_nosn_seed* --label "Dirty-MNIST, ResNet-18, no SN"
+python scripts/plot_dirty_mnist.py runs/dmnist_sn_seed* runs/dmnist_nosn_seed*   # -> report/figures/dirty_mnist*.png
+```
+
 `runs/*/log.jsonl` is committed; checkpoints (`*.pt`) and cached features
 (`results/*/features/`) are not.
 
@@ -154,6 +190,13 @@ All of these go in the report.
    (97.86). The report must say which one we compare against.
 6. **Mixed precision:** we train with float16 autocast to save GPU time; the official code does
    not. The spectral norm itself is always computed in float32.
+7. **Dirty-MNIST schedule:** 50 epochs, LR ÷10 at 25 and 40, as paper appendix D.1 says. The
+   official README's command passes no epoch flags, so it would train for the code's default 350.
+8. **Dirty-MNIST comparison models:** the paper's Figure 2 contrasts ResNet-18 + SN with LeNet and
+   VGG-16 (no SN). We contrast it with the same ResNet-18 without SN instead, and do not train
+   LeNet or VGG-16.
+9. **Dirty-MNIST split:** 108k/12k like the official code (10% held out), but the split is seeded
+   by the run seed (the official loader uses `val_seed=1`), as for CIFAR-10.
 
 ## Problems & fixes log
 
@@ -161,7 +204,10 @@ Every problem we hit, what caused it and how it was fixed. Newest first.
 
 | Date | Problem | Cause | Fix | Status |
 |---|---|---|---|---|
-| 13 Dec 2026 | The `sn_seed0` Kaggle session spent ~1 h downloading datasets, and its output was 1.1 GB | `train.py` and `evaluate.py` downloaded the datasets into `/kaggle/working/data` from slow servers: CIFAR-10 took 19 min (~147 kB/s) before training, and CIFAR-100 took 44 min (~65 kB/s) during evaluation (SVHN test: 17 s), per the kernel log. Everything under `/kaggle/working` is saved as output, so `data/` (787 MB) went into the version's output | A `%%bash` cell in the notebook finds an attached Kaggle input by `cifar-10-python.tar.gz` (e.g. version 1's output) and copies its folder to `/kaggle/temp/data`, which is not saved; the train and evaluate cells pass `--data-dir /kaggle/temp/data`. With no input attached the scripts download into the same folder | Fixed in the notebook; not yet tested on Kaggle |
+| 17 Dec 2026 | The `nosn_seed0` Kaggle session did not use the dataset fix from 13 Dec: its output again held the datasets (740 MB `data/`) | The checkpoint's saved arguments say `data_dir: /kaggle/working/data`, so `train.py` ran without `--data-dir /kaggle/temp/data`. The run cloned the fixed code (`56cc0f9`), but a Kaggle notebook's cells are whatever was last saved in Kaggle's editor, and pushing a new `kaggle_train.ipynb` to GitHub does not change them | Before the next run, replace the Kaggle notebook's cells with `notebooks/kaggle_train.ipynb` from the repo (File → Import Notebook) and attach version 1's output as an input; the `%%bash` cell should print `copied datasets from ...`. Download only `runs/` and `results/` from the Output tab | Open: check on the next run |
+| 17 Dec 2026 | `plot.py` printed `divide by zero` / `overflow` / `invalid value encountered in matmul` from `ddu/gmm.py` when refitting the Gaussians | A false warning from numpy 2.0 matmul with Apple's Accelerate BLAS on macOS, not a numerical problem: the scatter matrices are finite and agree with a float32 recomputation to ~1e-6 relative, it happens for both runs, and `plot.py`'s AUROCs match the `results.json` computed on Kaggle (OpenBLAS) | None needed; a newer numpy should drop the warning | Harmless |
+| 17 Dec 2026 | Spectral norm of the last stage would be estimated for the wrong input size on 28x28 MNIST | `models.py` computed each block's size after a stride as `size // stride`: right for CIFAR-10's 32, 16, 8, but MNIST's 7x7 maps become 4x4 after a stride of 2, not 3x3. The power iteration would then bound the conv on 3x3 inputs | `math.ceil(size / stride)`, as the official `_make_layer`. No effect on CIFAR-10 (all sizes even); a test checks every layer's size for MNIST | Fixed before any Dirty-MNIST run |
+| 13 Dec 2026 | The `sn_seed0` Kaggle session spent ~1 h downloading datasets, and its output was 1.1 GB | `train.py` and `evaluate.py` downloaded the datasets into `/kaggle/working/data` from slow servers: CIFAR-10 took 19 min (~147 kB/s) before training, and CIFAR-100 took 44 min (~65 kB/s) during evaluation (SVHN test: 17 s), per the kernel log. Everything under `/kaggle/working` is saved as output, so `data/` (787 MB) went into the version's output | A `%%bash` cell in the notebook finds an attached Kaggle input by `cifar-10-python.tar.gz` (e.g. version 1's output) and copies its folder to `/kaggle/temp/data`, which is not saved; the train and evaluate cells pass `--data-dir /kaggle/temp/data`. With no input attached the scripts download into the same folder | Fixed in the notebook; not yet tested on Kaggle (the `nosn_seed0` session still ran the old cells, see 17 Dec) |
 | 8 Dec 2026 | Kaggle CLI wouldn't log in with the new API token: `Could not find kaggle.json` | Kaggle now issues `KGAT_...` access tokens (saved in `~/.kaggle/access_token`), but only newer `kaggle` releases read them. Those need Python ≥ 3.11, so pip in the Python 3.9 venv installed the old 1.7.4.5, which only knows `kaggle.json`. The newer release (2.2.5) also failed to import because it uses the `six` package without listing it as a dependency | Install the CLI outside the venv with its own Python: `uv tool install --python 3.12 --with six kaggle` | Fixed |
 | 5 Dec 2026 | Resuming a run on Kaggle would restart from epoch 0 | Each Kaggle "Save & Run All" starts with an empty `/kaggle/working`, so `last.pt` from the previous session is gone | Not needed unless one run takes more than 12 h. If it does: attach the previous version's output as an input and copy `last.pt` back before training | Not needed: `sn_seed0` took ~2.6 h on a T4 (8 Dec) |
 | 5 Dec 2026 | Gaussian density fitted on all 50k CIFAR-10 training images, including the 5k the model never trained on | `evaluate.py` loaded the full training set; the official code fits on the 45k training split only | `evaluate.py` rebuilds the 45k split from the seed and holdout saved in the checkpoint; `train.py` and `evaluate.py` share one helper (`ddu.data.train_indices`); 4 new tests | Fixed in `c4a9d2e` |
@@ -192,15 +238,52 @@ runs/<run>/log.jsonl           per-epoch training log (the only file from runs/ 
 tests/                         CPU unit tests (pytest), incl. exact checks of the spectral norm bound
 ```
 
-## Claim 3: Dirty-MNIST (not built yet)
+Claim 3 adds `ddu/claim3.py` (its metrics, shared by the evaluate and plot scripts),
+`scripts/evaluate_dirty_mnist.py` and `scripts/plot_dirty_mnist.py`; `train.py --dataset dirty_mnist`
+trains the model, and `ddu/data.py` has the MNIST, Fashion-MNIST and Ambiguous-MNIST loaders.
 
-The official README says to download Ambiguous-MNIST (`amnist_labels.pt`, `amnist_samples.pt`)
-from the `data-v0.6.0` release of github.com/BlackHC/ddu_dirty_mnist. Dirty-MNIST = MNIST +
-Ambiguous-MNIST; OOD = Fashion-MNIST. Paper appendix D.1 training: 50 epochs, SGD momentum
-0.9, LR 0.1 dropped at epochs 25 and 40, SN coefficient 3. The official README trains
-ResNet-18 there with `-sn --coeff 3.0` (no `-mod`). The official `evaluate.py` has no
-Dirty-MNIST path; the figure comes from a notebook. The expected pattern: softmax entropy is
-high on ambiguous digits *and* on OOD, while feature density is low only on OOD.
+## Claim 3: Dirty-MNIST
+
+**Data.** Dirty-MNIST = MNIST + Ambiguous-MNIST (120k training, 70k test (image, label) pairs);
+OOD = Fashion-MNIST. All three use MNIST's normalisation, and nothing is augmented, as in the
+official code. Ambiguous-MNIST is downloaded on first use from the `data-v0.6.0` release of
+github.com/BlackHC/ddu_dirty_mnist (the release the official README names): 12,000 images with 10
+sampled labels each, the first 6,000 for training. As in the official loader, each image appears
+once per label and no noise is added (BlackHC's own package adds noise with std 0.05 by default).
+The md5 sums checked on download are the ones BlackHC's package pins for `data-v1.0.0`; the two
+releases have files of the same sizes, but whether they are identical is **not checked yet**: if
+they differ, the download stops with a checksum error.
+
+**Model and training.** ResNet-18 as for CIFAR-10, with one input channel and the spectral norms
+computed for 28x28 inputs, like the official `mnist=True` branch. Paper appendix D.1: 50 epochs,
+SGD momentum 0.9, LR 0.1 ÷10 at epochs 25 and 40, SN coefficient 3. Batch size 128 and weight
+decay 5e-4 are the official code's defaults (the paper does not give them). 12k of the 120k pairs
+are held out.
+
+**Evaluation** (`evaluate_dirty_mnist.py`). The Gaussians are fitted on the 108k (image, label)
+pairs the run trained on. Each Ambiguous-MNIST image goes through the network once: its 10 copies
+are identical inputs, so their scores are repeated where the official composition matters. In
+`results.json`:
+
+- `test_accuracy`, `test_ece`, `ood_auroc`: Dirty-MNIST test vs Fashion-MNIST, paper Table 9
+  (DDU: ECE 2.34, AUROC 83.01 with softmax entropy, 99.91 with feature density). Our ECE is before
+  temperature scaling.
+- `claim3_auroc`: the pattern behind the claim. Entropy should separate ambiguous from clean MNIST
+  digits (`mnist_vs_ambiguous` high) but not ambiguous digits from Fashion-MNIST
+  (`ambiguous_vs_fashion_mnist` low); density should do the opposite.
+- `claim3_spearman_vs_label_entropy` (not in the paper): over Ambiguous-MNIST test images, the rank
+  correlation between each score and the entropy of the image's 10 sampled labels.
+
+`plot_dirty_mnist.py` draws the paper's Figure 2 (entropy and log-density histograms per run).
+
+**Things in the official code to know about:**
+
+- The README's Dirty-MNIST command passes `--dataset dirty-mnist`, but `train.py` only knows
+  `dirty_mnist`, so the command fails as written.
+- With that command's defaults it would train for 350 epochs, not the paper's 50.
+- Paper appendix B says Ambiguous-MNIST has 10k test images and Dirty-MNIST 20k test samples; the
+  released data gives 6,000 test images × 10 labels, so 70k Dirty-MNIST test pairs.
+- The official `evaluate.py` has no Dirty-MNIST path; Figure 2 comes from `notebooks/fig_1_plot.ipynb`.
 
 ## Use in the failure-transfer project
 
