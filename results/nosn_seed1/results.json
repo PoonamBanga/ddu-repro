@@ -1,0 +1,20 @@
+{
+  "ckpt": "/kaggle/working/runs/nosn_seed1/final.pt",
+  "covariance": "full",
+  "gda_jitter": 0.0,
+  "gda_fit_images": 45000,
+  "test_accuracy": 0.9519,
+  "test_ece": 0.023277315423530558,
+  "ood_auroc": {
+    "svhn_test": {
+      "softmax_entropy": 0.9508622503073141,
+      "msp": 0.9440278925937307,
+      "gda_density": 0.9555458128457281
+    },
+    "cifar100_test": {
+      "softmax_entropy": 0.8901037749999999,
+      "msp": 0.8871190550000001,
+      "gda_density": 0.9016301149999999
+    }
+  }
+}

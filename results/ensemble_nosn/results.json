@@ -1,0 +1,19 @@
+{
+  "members": [
+    "results/nosn_seed0",
+    "results/nosn_seed1",
+    "results/nosn_seed2"
+  ],
+  "test_accuracy": 0.9575,
+  "test_ece": 0.00788012830091646,
+  "ood_auroc": {
+    "svhn_test": {
+      "predictive_entropy": 0.9587234941610326,
+      "mutual_information": 0.9434535725261217
+    },
+    "cifar100_test": {
+      "predictive_entropy": 0.9133809550000002,
+      "mutual_information": 0.9003055249999999
+    }
+  }
+}

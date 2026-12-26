@@ -35,8 +35,10 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 - [x] Unit tests pass on CPU (38 tests)
 - [x] First training run (`sn_seed0`) on Kaggle, measure time per epoch (~23.6 s/epoch on a T4, ~2.6 h per run)
 - [x] Second run (`nosn_seed0`): ~20.0 s/epoch on a T4, ~1.95 h of training
-- [ ] Remaining 4 training runs (`sn_seed1`, `sn_seed2`, `nosn_seed1`, `nosn_seed2`)
-- [ ] Evaluate each run, then the ensemble, then summarise
+- [x] `nosn_seed1` (~18.4 s/epoch, ~1.8 h), `sn_seed2` (~22.4 s/epoch, ~2.2 h), `nosn_seed2` (~19.5 s/epoch, ~1.9 h)
+- [ ] `sn_seed1`: queued on Kaggle (waiting for a GPU)
+- [x] Evaluate the five finished runs and the 3-member no-SN ensemble
+- [ ] Summarise and redraw the figures once `sn_seed1` is in
 - [x] Claim 3 code: Dirty-MNIST data, 1-channel ResNet-18, evaluation and figures; tested end to end on fake data
 - [ ] Claim 3: check the real Ambiguous-MNIST download, then the Dirty-MNIST runs (SN / no SN × 3 seeds)
 - [ ] Write [`report/REPORT.md`](report/REPORT.md)
@@ -47,47 +49,63 @@ Every number here is copied from the output of a script, never typed by hand. Th
 numbers are in
 [`report/hyperparameters.md`](report/hyperparameters.md#target-numbers-paper-v3-table-1-wideresnet-28-10-cifar-10).
 
-### Preliminary, seed 0 of each arm
+### Five of six runs (`sn_seed1` still to come)
 
-`sn_seed0` and `nosn_seed0` have finished; seeds 1 and 2 of both arms and the ensemble are still
-to come. With one run per arm there is no spread across seeds yet, so the gap between SN and no SN
-cannot be told apart from seed-to-seed noise: it is not evidence for or against Claim 2 yet. Output
-of `python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"` and
+All three no-SN seeds and SN seeds 0 and 2 have finished. Until `sn_seed1` is in, the SN arm has
+only two runs, so its spread is a rough guess. Output of
+`python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"` and
 `python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"`, unedited (values in %):
 
 ```
-ResNet-18 + SN (n=1 runs)
-  test_accuracy                                     95.17 ±   n/a
-  test_ece                                           2.55 ±   n/a
-  auroc[svhn_test][softmax_entropy]                 95.08 ±   n/a
-  auroc[svhn_test][msp]                             94.53 ±   n/a
-  auroc[svhn_test][gda_density]                     96.82 ±   n/a
-  auroc[cifar100_test][softmax_entropy]             89.16 ±   n/a
-  auroc[cifar100_test][msp]                         88.88 ±   n/a
-  auroc[cifar100_test][gda_density]                 90.45 ±   n/a
-ResNet-18, no SN (n=1 runs)
-  test_accuracy                                     94.93 ±   n/a
-  test_ece                                           2.57 ±   n/a
-  auroc[svhn_test][softmax_entropy]                 94.35 ±   n/a
-  auroc[svhn_test][msp]                             93.82 ±   n/a
-  auroc[svhn_test][gda_density]                     95.03 ±   n/a
-  auroc[cifar100_test][softmax_entropy]             89.06 ±   n/a
-  auroc[cifar100_test][msp]                         88.76 ±   n/a
-  auroc[cifar100_test][gda_density]                 90.15 ±   n/a
+ResNet-18 + SN (n=2 runs)
+  test_accuracy                                     94.92 ±  0.35
+  test_ece                                           2.77 ±  0.30
+  auroc[svhn_test][softmax_entropy]                 94.57 ±  0.72
+  auroc[svhn_test][msp]                             94.08 ±  0.64
+  auroc[svhn_test][gda_density]                     94.78 ±  2.89
+  auroc[cifar100_test][softmax_entropy]             88.80 ±  0.50
+  auroc[cifar100_test][msp]                         88.56 ±  0.46
+  auroc[cifar100_test][gda_density]                 90.09 ±  0.51
+ResNet-18, no SN (n=3 runs)
+  test_accuracy                                     95.09 ±  0.14
+  test_ece                                           2.46 ±  0.12
+  auroc[svhn_test][softmax_entropy]                 93.19 ±  2.67
+  auroc[svhn_test][msp]                             92.76 ±  2.36
+  auroc[svhn_test][gda_density]                     94.33 ±  1.69
+  auroc[cifar100_test][softmax_entropy]             88.97 ±  0.11
+  auroc[cifar100_test][msp]                         88.69 ±  0.09
+  auroc[cifar100_test][gda_density]                 90.14 ±  0.03
 ```
 
-So far the direction matches the paper: GDA density beats both softmax scores in both arms, and
-the SN run is ahead of the no-SN run on every OOD score, most on CIFAR-10 vs SVHN with GDA
-density. The two runs differ only in `--spectral-norm`; all other training arguments saved in
-the checkpoints are identical.
+Deep ensemble of the three no-SN runs, from `python scripts/evaluate_ensemble.py --members
+results/nosn_seed0 results/nosn_seed1 results/nosn_seed2 --out results/ensemble_nosn`
+(`results/ensemble_nosn/results.json`): accuracy 95.75 %, ECE 0.79 %, AUROC CIFAR-10 vs SVHN
+95.87 (predictive entropy) / 94.35 (mutual information), CIFAR-10 vs CIFAR-100 91.34 / 90.03.
+
+What this says so far:
+
+- **GDA density beats softmax entropy** in every run except `sn_seed2` on SVHN.
+- **Claim 1 (DDU ≈ ensemble) does not hold yet.** The 3-member ensemble is ahead of SN + GDA density
+  by about 1.1 points on SVHN and 1.25 on CIFAR-100.
+- **Claim 2 (SN is needed) is not supported yet.** SN and no SN are within noise of each other on
+  both OOD sets. Paired by seed, SN is ahead with GDA density on SVHN by 1.79 (seed 0) and 0.34
+  (seed 2).
+- **Seed 2 is low in both arms on SVHN** (GDA density: `sn_seed2` 92.74, `nosn_seed2` 92.40, against
+  95.03 to 96.82 for seeds 0 and 1). This is not an evaluation bug: refitting the Gaussians from the
+  cached features gives the same AUROCs, no jitter was needed (`gda_jitter: 0.0`), and training was
+  clean. In both seed-2 models the SVHN features simply sit closer to the CIFAR-10 class Gaussians.
+  Since the seed sets both the initialisation and the 45k/5k split, the same seed hurts both arms.
 
 Our ECE is computed **before** temperature scaling, while the paper's Table 1 ECE is **after** it,
 so the two are not comparable; see the ECE row in
 [`report/hyperparameters.md`](report/hyperparameters.md).
 
-Figures from `python scripts/plot.py runs/sn_seed* runs/nosn_seed* --ensemble results/ensemble_nosn`
-(the ensemble does not exist yet, so `auroc_summary.png` is skipped). Rerun it with every finished
-run (see [How to run](#how-to-run)) and the figures fill in:
+Figures from `python scripts/plot.py runs/sn_seed* runs/nosn_seed* --ensemble results/ensemble_nosn`:
+
+![AUROC summary](report/figures/auroc_summary.png)
+
+*OOD AUROC, mean ± std over seeds, for SN vs no SN (GDA density and softmax entropy) and the
+3-member no-SN ensemble (one ensemble, so no error bar). Claims 1 and 2.*
 
 ![Training curves](report/figures/training.png)
 
@@ -101,16 +119,11 @@ learning-rate drops.*
 CIFAR-100 (out-of-distribution), with the Gaussians fitted on the 45k training images. One panel
 per run: SN in the top row, no SN below it (Claim 2).*
 
-![sn_seed0 ROC curves](report/figures/roc_sn_seed0.png)
-
-![nosn_seed0 ROC curves](report/figures/roc_nosn_seed0.png)
-
-*ROC curves for detecting OOD inputs with softmax entropy, max softmax probability and GDA density.
-The AUROCs in the legends are recomputed from the cached features and checked against each run's
-`results.json`.*
-
-The AUROC summary for Claims 1 and 2 (mean ± std over seeds for SN vs no SN vs the ensemble,
-`report/figures/auroc_summary.png`) is drawn once the ensemble of the three no-SN runs is evaluated.
+ROC curves for each run: [`sn_seed0`](report/figures/roc_sn_seed0.png),
+[`sn_seed2`](report/figures/roc_sn_seed2.png), [`nosn_seed0`](report/figures/roc_nosn_seed0.png),
+[`nosn_seed1`](report/figures/roc_nosn_seed1.png), [`nosn_seed2`](report/figures/roc_nosn_seed2.png).
+The AUROCs in their legends are recomputed from the cached features and checked against each
+run's `results.json`.
 
 ## How to run
 
@@ -204,7 +217,8 @@ Every problem we hit, what caused it and how it was fixed. Newest first.
 
 | Date | Problem | Cause | Fix | Status |
 |---|---|---|---|---|
-| 17 Dec 2026 | The `nosn_seed0` Kaggle session did not use the dataset fix from 13 Dec: its output again held the datasets (740 MB `data/`) | The checkpoint's saved arguments say `data_dir: /kaggle/working/data`, so `train.py` ran without `--data-dir /kaggle/temp/data`. The run cloned the fixed code (`56cc0f9`), but a Kaggle notebook's cells are whatever was last saved in Kaggle's editor, and pushing a new `kaggle_train.ipynb` to GitHub does not change them | Before the next run, replace the Kaggle notebook's cells with `notebooks/kaggle_train.ipynb` from the repo (File → Import Notebook) and attach version 1's output as an input; the `%%bash` cell should print `copied datasets from ...`. Download only `runs/` and `results/` from the Output tab | Open: check on the next run |
+| 26 Dec 2026 | Version 4 of the Kaggle notebook (17 Dec) has no run in its output, so `sn_seed1` was never trained, although it looked like it had been | The log ends right after the dataset copy cell: training never started in that session | Started `sn_seed1` again; it is queued on Kaggle waiting for a GPU. Check each version's output for `runs/<name>/final.pt` before counting a run as done | Open: waiting for the GPU |
+| 17 Dec 2026 | The `nosn_seed0` Kaggle session did not use the dataset fix from 13 Dec: its output again held the datasets (740 MB `data/`) | The checkpoint's saved arguments say `data_dir: /kaggle/working/data`, so `train.py` ran without `--data-dir /kaggle/temp/data`. The run cloned the fixed code (`56cc0f9`), but a Kaggle notebook's cells are whatever was last saved in Kaggle's editor, and pushing a new `kaggle_train.ipynb` to GitHub does not change them | Before the next run, replace the Kaggle notebook's cells with `notebooks/kaggle_train.ipynb` from the repo (File → Import Notebook) and attach version 1's output as an input; the `%%bash` cell should print `copied datasets from ...`. Download only `runs/` and `results/` from the Output tab | Fixed: the 24 Dec runs (`nosn_seed1`, `sn_seed2`, `nosn_seed2`) read from `/kaggle/temp/data` and their outputs hold no datasets |
 | 17 Dec 2026 | `plot.py` printed `divide by zero` / `overflow` / `invalid value encountered in matmul` from `ddu/gmm.py` when refitting the Gaussians | A false warning from numpy 2.0 matmul with Apple's Accelerate BLAS on macOS, not a numerical problem: the scatter matrices are finite and agree with a float32 recomputation to ~1e-6 relative, it happens for both runs, and `plot.py`'s AUROCs match the `results.json` computed on Kaggle (OpenBLAS) | None needed; a newer numpy should drop the warning | Harmless |
 | 17 Dec 2026 | Spectral norm of the last stage would be estimated for the wrong input size on 28x28 MNIST | `models.py` computed each block's size after a stride as `size // stride`: right for CIFAR-10's 32, 16, 8, but MNIST's 7x7 maps become 4x4 after a stride of 2, not 3x3. The power iteration would then bound the conv on 3x3 inputs | `math.ceil(size / stride)`, as the official `_make_layer`. No effect on CIFAR-10 (all sizes even); a test checks every layer's size for MNIST | Fixed before any Dirty-MNIST run |
 | 13 Dec 2026 | The `sn_seed0` Kaggle session spent ~1 h downloading datasets, and its output was 1.1 GB | `train.py` and `evaluate.py` downloaded the datasets into `/kaggle/working/data` from slow servers: CIFAR-10 took 19 min (~147 kB/s) before training, and CIFAR-100 took 44 min (~65 kB/s) during evaluation (SVHN test: 17 s), per the kernel log. Everything under `/kaggle/working` is saved as output, so `data/` (787 MB) went into the version's output | A `%%bash` cell in the notebook finds an attached Kaggle input by `cifar-10-python.tar.gz` (e.g. version 1's output) and copies its folder to `/kaggle/temp/data`, which is not saved; the train and evaluate cells pass `--data-dir /kaggle/temp/data`. With no input attached the scripts download into the same folder | Fixed in the notebook; not yet tested on Kaggle (the `nosn_seed0` session still ran the old cells, see 17 Dec) |
