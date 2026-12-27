@@ -8,7 +8,13 @@ Official code: [github.com/omegafragger/DDU](https://github.com/omegafragger/DDU
 **In one line:** DDU says a single network can estimate uncertainty about as well as a deep
 ensemble, provided its feature space is well behaved (spectral normalisation + residual
 connections) and you fit a Gaussian density on its features. This repo re-implements that with
-ResNet-18 on CIFAR-10 and checks whether the claims hold.
+ResNet-18 on CIFAR-10 and Dirty-MNIST and checks whether the claims hold. The full write-up is
+[`report/REPORT.md`](report/REPORT.md).
+
+**Outcome:** feature density beats softmax for OOD detection, as the paper says, and Claim 3 (entropy
+measures ambiguity, density measures unfamiliarity) reproduces with the paper's numbers. A single
+DDU model did not match a 3-member ensemble (Claim 1), and spectral normalisation made no measurable
+difference (Claim 2), with ResNet-18 and three seeds.
 
 ## Contents
 
@@ -42,8 +48,11 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 - [x] Summarise both arms and redraw the figures with all six runs
 - [x] Claim 3 code: Dirty-MNIST data, 1-channel ResNet-18, evaluation and figures; tested end to end on fake data
 - [x] Claim 3: real Ambiguous-MNIST download passes its checksums; smoke test on Kaggle passes
-- [ ] Claim 3: the six Dirty-MNIST runs (SN / no SN × 3 seeds), running on Kaggle (`ddu-dirtymnist`)
-- [ ] Write [`report/REPORT.md`](report/REPORT.md)
+- [x] Claim 3: the six Dirty-MNIST runs (SN / no SN × 3 seeds, 50 epochs) in one Kaggle session
+  (`ddu-dirtymnist`): ~37 min per SN run, ~29 min per no-SN run; every checkpoint's saved settings
+  checked against its run name
+- [x] Evaluate, summarise and plot the Dirty-MNIST runs
+- [x] Write [`report/REPORT.md`](report/REPORT.md)
 
 ## Results
 
@@ -128,6 +137,64 @@ ROC curves for each run: [`sn_seed0`](report/figures/roc_sn_seed0.png),
 [`nosn_seed1`](report/figures/roc_nosn_seed1.png), [`nosn_seed2`](report/figures/roc_nosn_seed2.png).
 The AUROCs in their legends are recomputed from the cached features and checked against each
 run's `results.json`.
+
+### All six Dirty-MNIST runs (Claim 3)
+
+Output of `python scripts/summarise.py results/dmnist_sn_seed* --label "Dirty-MNIST, ResNet-18 + SN"`
+and the same for `dmnist_nosn_seed*`, unedited (values in %, Spearman correlations as they are):
+
+```
+Dirty-MNIST, ResNet-18 + SN (n=3 runs)
+  test_accuracy                                              83.53 ±  0.06
+  test_ece                                                    1.50 ±  0.29
+  mnist_test_accuracy                                        99.45 ±  0.05
+  auroc[fashion_mnist_test][softmax_entropy]                 80.72 ±  4.29
+  auroc[fashion_mnist_test][gda_density]                     99.90 ±  0.03
+  claim3_auroc[mnist_vs_ambiguous][softmax_entropy]          96.75 ±  0.28
+  claim3_auroc[mnist_vs_ambiguous][gda_density]              68.27 ±  3.84
+  claim3_auroc[ambiguous_vs_fashion_mnist][softmax_entropy]  77.78 ±  4.85
+  claim3_auroc[ambiguous_vs_fashion_mnist][gda_density]      99.91 ±  0.03
+  claim3_spearman_vs_label_entropy[softmax_entropy]           0.68 ±  0.00
+  claim3_spearman_vs_label_entropy[gda_density]              -0.05 ±  0.01
+Dirty-MNIST, ResNet-18, no SN (n=3 runs)
+  test_accuracy                                              83.54 ±  0.08
+  test_ece                                                    1.64 ±  0.11
+  mnist_test_accuracy                                        99.52 ±  0.04
+  auroc[fashion_mnist_test][softmax_entropy]                 77.59 ±  2.82
+  auroc[fashion_mnist_test][gda_density]                     99.88 ±  0.01
+  claim3_auroc[mnist_vs_ambiguous][softmax_entropy]          96.79 ±  0.12
+  claim3_auroc[mnist_vs_ambiguous][gda_density]              70.21 ±  1.76
+  claim3_auroc[ambiguous_vs_fashion_mnist][softmax_entropy]  74.12 ±  3.22
+  claim3_auroc[ambiguous_vs_fashion_mnist][gda_density]      99.89 ±  0.01
+  claim3_spearman_vs_label_entropy[softmax_entropy]           0.68 ±  0.00
+  claim3_spearman_vs_label_entropy[gda_density]              -0.04 ±  0.01
+```
+
+What this says:
+
+- **Claim 3 reproduces.** Softmax entropy separates ambiguous digits from clean ones (96.8) but not
+  well from Fashion-MNIST (74–78). GDA density does the opposite: ambiguous digits vs Fashion-MNIST
+  99.9, clean vs ambiguous digits only 68–70 (50 is chance). Entropy follows how much an image's 10
+  labels disagree (Spearman 0.68); density does not (about −0.05).
+- **It matches the paper's numbers** (Table 9, ResNet-18 + SN): density AUROC vs Fashion-MNIST
+  99.90 ± 0.03 against 99.91, softmax entropy 80.72 ± 4.29 against 83.01. Here the paper uses
+  ResNet-18 too, so this is a like-for-like comparison.
+- **SN makes no difference here either:** paired by seed, SN minus no SN with density is +0.05,
+  +0.02, −0.01.
+- Dirty-MNIST test accuracy is 83.5% because Ambiguous-MNIST's labels disagree by design; on clean
+  MNIST test it is 99.5%.
+
+Figures from `python scripts/plot_dirty_mnist.py runs/dmnist_sn_seed* runs/dmnist_nosn_seed*`:
+
+![Dirty-MNIST histograms](report/figures/dirty_mnist.png)
+
+*Softmax entropy (left) and GDA log-density (right) on MNIST test, Ambiguous-MNIST test and
+Fashion-MNIST test, one row per run, like the paper's Figure 2. Every number in each run's
+`results.json` is recomputed from the cached features and checked before plotting.*
+
+![Dirty-MNIST training curves](report/figures/dirty_mnist_training.png)
+
+*Training loss, training accuracy and MNIST test accuracy per epoch; learning-rate drops at 25 and 40.*
 
 ## How to run
 

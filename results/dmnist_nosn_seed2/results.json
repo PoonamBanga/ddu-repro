@@ -1,0 +1,32 @@
+{
+  "ckpt": "/kaggle/working/runs/dmnist_nosn_seed2/final.pt",
+  "covariance": "full",
+  "amnist_url": "https://github.com/BlackHC/ddu_dirty_mnist/releases/download/data-v0.6.0/",
+  "train_seed": 2,
+  "train_holdout": 12000,
+  "gda_jitter": 0.0,
+  "gda_fit_pairs": 108000,
+  "test_accuracy": 0.8344857142857143,
+  "test_ece": 0.016245798792376667,
+  "mnist_test_accuracy": 0.9947,
+  "ood_auroc": {
+    "fashion_mnist_test": {
+      "softmax_entropy": 0.7884787242857143,
+      "gda_density": 0.9988118300000001
+    }
+  },
+  "claim3_auroc": {
+    "mnist_vs_ambiguous": {
+      "softmax_entropy": 0.9688771166666666,
+      "gda_density": 0.72050065
+    },
+    "ambiguous_vs_fashion_mnist": {
+      "softmax_entropy": 0.7550872166666667,
+      "gda_density": 0.99892745
+    }
+  },
+  "claim3_spearman_vs_label_entropy": {
+    "softmax_entropy": 0.6767679292254967,
+    "gda_density": -0.02567158176208144
+  }
+}

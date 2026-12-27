@@ -8,19 +8,21 @@ study: this repository. Every number below is copied from a script's output (`sc
 
 ## Summary
 
-We re-implemented DDU with ResNet-18 on CIFAR-10 and trained six models on a free Kaggle T4: three
-seeds with spectral normalisation (SN) and three without. The no-SN models also form a 3-member
-deep ensemble. The outcome in one line each:
+We re-implemented DDU with ResNet-18 and trained twelve models on free Kaggle T4 GPUs: on CIFAR-10
+and on Dirty-MNIST, three seeds with spectral normalisation (SN) and three without. The CIFAR-10
+no-SN models also form a 3-member deep ensemble. The outcome in one line each:
 
 | Claim | Reproduced? | In short |
 |---|---|---|
 | Feature density beats softmax entropy for OOD detection (part of Claims 1 and 3) | **Yes, but smaller** | density is ahead in 11 of 12 (run, OOD set) pairs, by 0.73 (SVHN) and 1.33 (CIFAR-100) points on average with SN; the paper reports 3.42 and 1.95 |
 | 1. A single DDU model ≈ a deep ensemble | **No** (in our setting) | the 3-member ensemble is ahead by 0.97 (SVHN) and 1.15 (CIFAR-100) points |
 | 2. Spectral normalisation is needed | **Not supported** | SN vs no SN differs by less than the seed-to-seed spread, with no consistent sign |
-| 3. Entropy captures aleatoric, density epistemic uncertainty (Dirty-MNIST) | **Pending** | runs in progress on Kaggle |
+| 3. Entropy captures aleatoric, density epistemic uncertainty (Dirty-MNIST) | **Yes** | entropy separates ambiguous from clean digits (AUROC 96.8), density separates them from Fashion-MNIST (99.9) and not from clean digits (68.3); density AUROC vs Fashion-MNIST 99.90 against the paper's 99.91 |
 
-Our absolute numbers are lower than the paper's across the board (accuracy 95.0 vs 96.0, DDU AUROC
-on SVHN 94.9 vs 97.9), as expected from the smaller ResNet-18 instead of WideResNet-28-10.
+On CIFAR-10 our absolute numbers are lower than the paper's across the board (accuracy 95.0 vs
+96.0, DDU AUROC on SVHN 94.9 vs 97.9), as expected from the smaller ResNet-18 instead of
+WideResNet-28-10. On Dirty-MNIST, where the paper also uses ResNet-18, our numbers match the paper's.
+SN made no measurable difference on either dataset.
 
 ## 1. Scope of reproducibility
 
@@ -84,6 +86,10 @@ SN 2.30, 2.17 and 2.18 h (22.3–23.6 s/epoch); no SN 1.95, 1.79 and 1.90 h (18.
 SN costs about 17% more time per epoch. 12.3 GPU hours of CIFAR-10 training in total, plus a few
 minutes of evaluation per run. The ensemble needs no extra training.
 
+Dirty-MNIST, 50 epochs per run, all six in one Kaggle session: SN 37.2–37.3 min per run
+(~44.7 s/epoch), no SN 28.8–28.9 min (~34.6 s/epoch), so SN costs about 29% more per epoch here.
+3.3 GPU hours of training. **15.6 GPU hours for the whole study.**
+
 ## 3. Results
 
 ### CIFAR-10 (Claims 1 and 2)
@@ -143,25 +149,74 @@ model's, the usual benefit of averaging.
 
 ### Dirty-MNIST (Claim 3)
 
-**Pending.** The six runs (SN and no SN × seeds 0, 1, 2; 50 epochs each) are running on Kaggle. The
-pipeline passed a smoke test on Kaggle with the real data on 27 Dec 2026. Paper targets (Table 9,
-ResNet-18 + SN): ECE 2.34, AUROC Dirty-MNIST vs Fashion-MNIST 83.01 with softmax entropy and 99.91
-with feature density.
+Mean ± standard deviation over three seeds (`scripts/summarise.py`), in %. Paper: Table 9,
+ResNet-18 + SN. "Dirty-MNIST test" is MNIST test plus Ambiguous-MNIST test (70k pairs).
+
+| Model, score | Dirty-MNIST test acc. | MNIST test acc. | ECE | AUROC Dirty-MNIST vs Fashion-MNIST |
+|---|---|---|---|---|
+| **Ours, SN + GDA density (DDU)** | 83.53 ± 0.06 | 99.45 ± 0.05 | 1.50 ± 0.29 | 99.90 ± 0.03 |
+| Ours, SN + softmax entropy | | | | 80.72 ± 4.29 |
+| Ours, no SN + GDA density | 83.54 ± 0.08 | 99.52 ± 0.04 | 1.64 ± 0.11 | 99.88 ± 0.01 |
+| Ours, no SN + softmax entropy | | | | 77.59 ± 2.82 |
+| Paper, DDU | | | 2.34 | 99.91 |
+| Paper, softmax entropy | | | | 83.01 |
+
+The pattern behind the claim (`claim3_auroc`, in %): which score separates which pair of test sets.
+
+| Score | Clean MNIST vs Ambiguous-MNIST (aleatoric) | Ambiguous-MNIST vs Fashion-MNIST (epistemic) |
+|---|---|---|
+| SN, softmax entropy | **96.75 ± 0.28** | 77.78 ± 4.85 |
+| SN, GDA density | 68.27 ± 3.84 | **99.91 ± 0.03** |
+| no SN, softmax entropy | **96.79 ± 0.12** | 74.12 ± 3.22 |
+| no SN, GDA density | 70.21 ± 1.76 | **99.89 ± 0.01** |
+
+Per run (SN: seeds 0, 1, 2; then no SN), AUROC vs Fashion-MNIST with GDA density / softmax entropy:
+`dmnist_sn_seed0` 99.94 / 81.45, `dmnist_sn_seed1` 99.89 / 76.11, `dmnist_sn_seed2` 99.87 / 84.59,
+`dmnist_nosn_seed0` 99.89 / 74.36, `dmnist_nosn_seed1` 99.87 / 79.55, `dmnist_nosn_seed2`
+99.88 / 78.85. No run needed covariance jitter.
+
+![Dirty-MNIST histograms](figures/dirty_mnist.png)
+
+**Claim 3, two kinds of uncertainty: reproduced.** Softmax entropy separates ambiguous digits from
+clean ones (96.8) but only partly separates ambiguous digits from clothes (74–78): it cannot tell
+"ambiguous" from "unfamiliar". Feature density does the opposite: it separates ambiguous digits from
+Fashion-MNIST almost perfectly (99.9) and clean from ambiguous digits only weakly (68–70, where 50
+is chance). Across Ambiguous-MNIST test images, entropy follows how much the image's 10 sampled
+labels disagree (Spearman ρ = 0.68 in every run) and density does not (ρ between −0.06 and −0.03).
+The histograms show the same thing as the paper's Figure 2. The headline number matches: density
+AUROC 99.90 ± 0.03 against the paper's 99.91; softmax entropy 80.72 ± 4.29 against 83.01, within
+one standard deviation.
+
+**SN on Dirty-MNIST: no difference again.** With density, SN minus no SN, paired by seed, is
++0.05, +0.02 and −0.01 AUROC points vs Fashion-MNIST; the ResNet-18 without SN separates the two
+kinds of uncertainty just as well. The paper's contrast here is with LeNet and VGG-16 without SN,
+which have no residual connections; our result fits the idea that ResNet-18's residual connections,
+not SN, keep its features apart, but we did not test that directly.
+
+**Accuracy and calibration.** Dirty-MNIST test accuracy is 83.5% because the Ambiguous-MNIST labels
+are sampled and disagree, so no model can get them all right; on clean MNIST test the models reach
+99.5%. Training accuracy levels off near 91% for the same reason. Our ECE (before temperature
+scaling, 1.50 with SN) is lower than the paper's 2.34; we did not look into the difference.
+
+![Dirty-MNIST training curves](figures/dirty_mnist_training.png)
 
 ## 4. Discussion
 
 **What reproduced.** The core mechanism works: a Gaussian density fitted after training on the
 penultimate features of an ordinary softmax network flags OOD inputs better than softmax entropy,
 on both a far (SVHN) and a near (CIFAR-100) OOD set, at the cost of one pass over the training
-set and no change to training.
+set and no change to training. Claim 3 reproduced fully, with numbers matching the paper's: softmax
+entropy measures aleatoric uncertainty (ambiguous inputs) and feature density measures epistemic
+uncertainty (unfamiliar inputs), so the two scores complement each other.
 
 **What did not.** In our setting DDU did not match the ensemble, and spectral normalisation made
-no measurable difference. Possible reasons, none of which we tested:
+no measurable difference, on CIFAR-10 or on Dirty-MNIST. Possible reasons, none of which we tested:
 
 - **Architecture.** The paper's main results use WideResNet-28-10. A ResNet-18 with residual
   connections may already be "sensitive" enough (distances in the input stay distances in the
   features) that adding SN's smoothness changes little. The paper's own Dirty-MNIST contrast uses
-  different architectures (LeNet, VGG-16), not the same ResNet with and without SN.
+  different architectures (LeNet, VGG-16), not the same ResNet with and without SN; with the same
+  ResNet-18, our no-SN models did as well as the SN ones.
 - **The "-mod" changes in both arms.** Leaky ReLU and average-pool shortcuts are part of the
   official recipe and we used them in both arms. They may already prevent much of the feature
   collapse that SN is meant to prevent.
@@ -169,7 +224,15 @@ no measurable difference. Possible reasons, none of which we tested:
   seed (seed 2) moves both arms by about 3 points.
 - **Smaller density gain.** The density-over-softmax gain on SVHN is much smaller than in the paper,
   which is why DDU falls short of the ensemble. Whether that is due to ResNet-18 we cannot tell
-  without also training WideResNet-28-10, which was beyond our compute budget.
+  without also training WideResNet-28-10, which was beyond our compute budget: about 9× the
+  compute of ResNet-18 per image, so by our estimate 15–20 h per run on a T4 and 100+ GPU hours for
+  six runs, against the ~30 GPU hours a week Kaggle gives for free. Dirty-MNIST, where the paper
+  also uses ResNet-18, is the one experiment where we used the paper's own model, and there our
+  numbers match.
+
+**Next steps**, in order of cost: two more seeds per CIFAR-10 arm (about 9 GPU hours; 5 seeds and a
+5-member ensemble like the paper's); the same ResNet-18 without residual connections, to test
+whether they are what makes SN unnecessary; WideResNet-28-10 runs (100+ GPU hours).
 
 **What was easy.** The official code is clear and complete for CIFAR-10, the hyperparameters can be
 read from it, and the density step is fast (seconds on a laptop).
