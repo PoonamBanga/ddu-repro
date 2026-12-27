@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import random
+import re
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -13,6 +15,31 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
+
+RUN_NAME = re.compile(r"^(?P<dmnist>dmnist_)?(?P<arm>sn|nosn)_seed(?P<seed>\d+)$")
+
+
+def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mod: bool) -> str | None:
+    """Check that a run folder named like the README's runs (sn_seed1, nosn_seed0, dmnist_sn_seed2)
+    was started with the settings its name says. Returns what is wrong, or None.
+
+    Added after a Kaggle version saved a no-SN seed-2 run as runs/sn_seed1: only the name in the
+    notebook's RUN dict had been changed. Folders with other names (smoke tests) are not checked.
+    """
+    m = RUN_NAME.match(Path(out).name)
+    if m is None:
+        return None
+    want = {
+        "dataset": "dirty_mnist" if m["dmnist"] else "cifar10",
+        "spectral_norm": m["arm"] == "sn",
+        "seed": int(m["seed"]),
+        # both CIFAR-10 arms use --mod (official command); Dirty-MNIST runs don't (official README)
+        "mod": not m["dmnist"],
+    }
+    got = {"dataset": dataset, "spectral_norm": spectral_norm, "seed": seed, "mod": mod}
+    wrong = [f"{k}={got[k]} (name says {want[k]})" for k in want if got[k] != want[k]]
+    return f"run folder '{Path(out).name}' does not match its settings: " + ", ".join(wrong) if wrong else None
 
 
 def get_device() -> torch.device:

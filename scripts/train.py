@@ -26,7 +26,7 @@ import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
 from ddu.data import TRAIN_SIZES, get_loader, train_indices  # noqa: E402
-from ddu.utils import build_model, get_device, make_grad_scaler, set_seed  # noqa: E402
+from ddu.utils import build_model, get_device, make_grad_scaler, run_name_mismatch, set_seed  # noqa: E402
 
 DATASET_DEFAULTS = {
     "cifar10": {"epochs": 350, "milestones": [150, 250], "holdout": 5000},
@@ -71,6 +71,10 @@ def parse_args():
     for k, v in DATASET_DEFAULTS[args.dataset].items():
         if getattr(args, k) is None:
             setattr(args, k, v)
+    # Stop before any training if the folder name (e.g. sn_seed1) contradicts the flags.
+    problem = run_name_mismatch(args.out, args.dataset, args.spectral_norm, args.seed, args.mod)
+    if problem:
+        p.error(problem)
     return args
 
 
