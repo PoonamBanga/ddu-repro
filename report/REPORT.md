@@ -1,34 +1,195 @@
 # [Reproducibility] Deep Deterministic Uncertainty
 
-> Template. Every section below is for you to write from your own results.
-> Don't paste numbers into this file by hand: copy them from `scripts/summarise.py` output.
+Reproduction of Mukhoti, Kirsch, van Amersfoort, Torr & Gal, *Deep Deterministic Uncertainty: A New
+Simple Baseline*, CVPR 2023 ([arXiv 2102.11582](https://arxiv.org/abs/2102.11582), v3). Official code:
+[github.com/omegafragger/DDU](https://github.com/omegafragger/DDU). Code, logs and results for this
+study: this repository. Every number below is copied from a script's output (`scripts/summarise.py`,
+`results/*/results.json`, `runs/*/log.jsonl`); none is typed by hand.
+
+## Summary
+
+We re-implemented DDU with ResNet-18 on CIFAR-10 and trained six models on a free Kaggle T4: three
+seeds with spectral normalisation (SN) and three without. The no-SN models also form a 3-member
+deep ensemble. The outcome in one line each:
+
+| Claim | Reproduced? | In short |
+|---|---|---|
+| Feature density beats softmax entropy for OOD detection (part of Claims 1 and 3) | **Yes, but smaller** | density is ahead in 11 of 12 (run, OOD set) pairs, by 0.73 (SVHN) and 1.33 (CIFAR-100) points on average with SN; the paper reports 3.42 and 1.95 |
+| 1. A single DDU model ≈ a deep ensemble | **No** (in our setting) | the 3-member ensemble is ahead by 0.97 (SVHN) and 1.15 (CIFAR-100) points |
+| 2. Spectral normalisation is needed | **Not supported** | SN vs no SN differs by less than the seed-to-seed spread, with no consistent sign |
+| 3. Entropy captures aleatoric, density epistemic uncertainty (Dirty-MNIST) | **Pending** | runs in progress on Kaggle |
+
+Our absolute numbers are lower than the paper's across the board (accuracy 95.0 vs 96.0, DDU AUROC
+on SVHN 94.9 vs 97.9), as expected from the smaller ResNet-18 instead of WideResNet-28-10.
 
 ## 1. Scope of reproducibility
-Which claims you tested (Claims 1–3), stated in your own words, and which you did not.
+
+The paper's main claims, as we tested them:
+
+1. **DDU ≈ ensemble.** The density of a spectrally normalised network's features, fitted with one
+   Gaussian per class after training (GDA), detects out-of-distribution (OOD) inputs about as well
+   as a deep ensemble, with one network and one forward pass. Tested on CIFAR-10 (in-distribution)
+   vs SVHN (far OOD) and vs CIFAR-100 (near OOD).
+2. **SN is needed.** Without spectral normalisation the feature space can collapse (OOD inputs land
+   on top of training features), so density-based OOD detection should get worse.
+3. **Two kinds of uncertainty.** Softmax entropy captures aleatoric uncertainty (ambiguous inputs)
+   and feature density captures epistemic uncertainty (unfamiliar inputs). Tested on Dirty-MNIST
+   (MNIST + Ambiguous-MNIST) with Fashion-MNIST as OOD.
+
+Not tested: the paper's other architectures (WideResNet-28-10, VGG, DenseNet), the ImageNet
+experiments, active learning, semantic segmentation, and the comparisons with DUQ, SNGP and other
+single-model methods.
 
 ## 2. Methodology
-- Code: written independently / adapted from the official code (say which parts)
-- Models, datasets, training procedure
-- Evaluation: OOD AUROC, accuracy, ECE; number of seeds
+
+**Code.** Written independently for this study, following the official code's design wherever the
+paper is silent. The differences that matter are listed below; the full setting-by-setting
+comparison of paper, official code and this study is in [`hyperparameters.md`](hyperparameters.md).
+
+- **Model:** ResNet-18 as in the official `net/resnet.py`, with the official "-mod" option (leaky
+  ReLU, average-pool shortcuts) in both arms, so the only difference between arms is SN.
+- **Spectral normalisation:** coefficient 3, one power iteration per step. For 3×3 convolutions the
+  norm is computed for the convolution as an operator on its actual input size (32, 16, 8, 4
+  pixels), as in the official code; for 1×1 convolutions on the reshaped weight matrix. Not applied
+  to BatchNorm or the final linear layer. Unit tests check that every layer's norm is capped at 3.
+- **Training:** SGD, learning rate 0.1 (÷10 at epochs 150 and 250), momentum 0.9, weight decay
+  5e-4, batch 128, 350 epochs, random crop + horizontal flip. 45,000 training images; 5,000 held
+  out, chosen by the run's seed.
+- **Uncertainty scores:** softmax entropy and maximum softmax probability (MSP) from the logits;
+  GDA log-density from the 512 penultimate features, with a full covariance per class fitted on the
+  same 45,000 training images, adding the official code's jitter values only if a covariance cannot
+  be decomposed (it never needed any: `gda_jitter` is 0 for all six runs).
+- **Ensemble:** the three no-SN models, scored with predictive entropy and mutual information of
+  the averaged softmax.
+- **Metrics:** test accuracy; ECE with 15 equal-width bins, **before** temperature scaling; OOD
+  AUROC.
 
 ### Deviations from the paper
 
 | What | Paper | This study | Why | Likely effect |
 |---|---|---|---|---|
-| Architecture | WideResNet-28-10 | ResNet-18 | compute | |
-| Spectral norm | | | | |
-| Ensemble size | 5 | 3 | compute | |
-| Hyperparameters | | | | |
+| Architecture | WideResNet-28-10 (~36M weights) | ResNet-18 (~11M) | compute | lower accuracy and AUROC; possibly a different feature space |
+| Runs averaged | 25 | 3 seeds per arm | compute | wider, less certain error bars |
+| Ensemble size | 5 | 3 | compute | a weaker ensemble baseline, which favours DDU in Claim 1 |
+| ECE | after temperature scaling (Table 1) | before | simpler; method of tuning the temperature not given in the paper | our ECE compares with the paper's unscaled Table 11 (2.23–2.29), not Table 1 (0.85) |
+| Precision | 32-bit | mixed 16/32-bit (SN always 32-bit) | speed | none expected |
+| Class prior in the density | not used in the official code | used | it is part of GDA | none: a constant shift with balanced classes, AUROC unchanged |
+| Dirty-MNIST epochs | 50 (appendix D.1) | 50 | the official README's command would train 350 | none |
+| Dirty-MNIST contrast | LeNet and VGG-16 without SN | the same ResNet-18 without SN | isolates SN | answers a narrower question |
 
 ### Compute
-GPU type, hours per run, total GPU hours.
+
+One NVIDIA Tesla T4 on Kaggle per run. Training time per CIFAR-10 run, from `log.jsonl`:
+SN 2.30, 2.17 and 2.18 h (22.3–23.6 s/epoch); no SN 1.95, 1.79 and 1.90 h (18.4–20.0 s/epoch).
+SN costs about 17% more time per epoch. 12.3 GPU hours of CIFAR-10 training in total, plus a few
+minutes of evaluation per run. The ensemble needs no extra training.
 
 ## 3. Results
-One table per claim: paper's number, your mean ± std, and whether it reproduced.
+
+### CIFAR-10 (Claims 1 and 2)
+
+Mean ± standard deviation over three seeds (`scripts/summarise.py`), in %. Paper: Table 1,
+WideResNet-28-10, 25 runs.
+
+| Model, score | Accuracy | ECE | AUROC SVHN | AUROC CIFAR-100 |
+|---|---|---|---|---|
+| **Ours, SN + GDA density (DDU)** | 95.01 ± 0.29 | 2.65 ± 0.29 | 94.90 ± 2.05 | 90.19 ± 0.40 |
+| Ours, SN + softmax entropy | | | 94.17 ± 0.85 | 88.86 ± 0.37 |
+| Ours, no SN + GDA density | 95.09 ± 0.14 | 2.46 ± 0.12 | 94.33 ± 1.69 | 90.14 ± 0.03 |
+| Ours, no SN + softmax entropy | | | 93.19 ± 2.67 | 88.97 ± 0.11 |
+| Ours, 3-ensemble, predictive entropy | 95.75 | 0.79 | 95.87 | 91.34 |
+| Ours, 3-ensemble, mutual information | | | 94.35 | 90.03 |
+| Paper, DDU | 95.97 ± 0.03 | 0.85 ± 0.04 | 97.86 ± 0.19 | 91.34 ± 0.04 |
+| Paper, softmax entropy | 95.98 ± 0.02 | 0.85 ± 0.02 | 94.44 ± 0.43 | 89.39 ± 0.06 |
+| Paper, 5-ensemble, predictive entropy | 96.59 ± 0.02 | 0.76 ± 0.03 | 97.73 ± 0.31 | 92.13 ± 0.02 |
+
+Per run (GDA density AUROC, SVHN / CIFAR-100): `sn_seed0` 96.82 / 90.45, `sn_seed1` 95.13 / 90.38,
+`sn_seed2` 92.74 / 89.73, `nosn_seed0` 95.03 / 90.15, `nosn_seed1` 95.55 / 90.16, `nosn_seed2`
+92.40 / 90.11.
+
+![AUROC summary](figures/auroc_summary.png)
+
+**Density vs softmax.** GDA density has a higher AUROC than softmax entropy in 11 of the 12
+(run, OOD set) pairs; the exception is `sn_seed2` on SVHN (92.74 vs 94.06). This is the direction
+the paper reports, but the margin is smaller on SVHN: +0.73 points with SN, against +3.42 in the
+paper.
+
+**Claim 1, DDU vs ensemble: not reproduced.** Our 3-member ensemble beats DDU by 0.97 points on
+SVHN and 1.15 on CIFAR-100. On SVHN that is inside DDU's seed spread (± 2.05), on CIFAR-100 it is
+about three standard deviations. In the paper DDU matches a 5-member ensemble on SVHN (97.86 vs
+97.73) and trails it by 0.79 on CIFAR-100. Our ensemble is smaller than the paper's, which should
+make it *easier* for DDU to match it, so the gap is not explained by ensemble size.
+
+**Claim 2, SN needed: not supported.** With GDA density, SN minus no SN, paired by seed, is +1.79,
+−0.42 and +0.34 on SVHN and +0.30, +0.22 and −0.38 on CIFAR-100. The mean differences (+0.57 and
++0.05) are well inside the seed-to-seed spread. The density histograms show no sign of collapse
+without SN: in every run the SVHN and CIFAR-100 densities sit clearly below CIFAR-10's.
+
+![GDA log-density histograms](figures/gda_density.png)
+
+**Seed 2 is low in both arms on SVHN** (92.74 with SN, 92.40 without, against 95.03–96.82 for seeds
+0 and 1). It is not an evaluation error: refitting the Gaussians from the cached features gives the
+same AUROCs, no jitter was needed, and training was clean. The seed fixes both the initialisation
+and the 45k/5k split, so it affects both arms the same way. With only three seeds, one such seed
+dominates the SVHN error bars.
+
+**Accuracy and calibration.** Accuracy is about 1 point below the paper's (95.0 vs 96.0), as
+expected from the smaller model. Our ECE before temperature scaling (2.46–2.65) is close to the
+paper's unscaled numbers in appendix Table 11 (2.23–2.29) and cannot be compared with Table 1's
+0.85, which is after temperature scaling. The ensemble's ECE (0.79) is much lower than any single
+model's, the usual benefit of averaging.
+
+![Training curves](figures/training.png)
+
+### Dirty-MNIST (Claim 3)
+
+**Pending.** The six runs (SN and no SN × seeds 0, 1, 2; 50 epochs each) are running on Kaggle. The
+pipeline passed a smoke test on Kaggle with the real data on 27 Dec 2026. Paper targets (Table 9,
+ResNet-18 + SN): ECE 2.34, AUROC Dirty-MNIST vs Fashion-MNIST 83.01 with softmax entropy and 99.91
+with feature density.
 
 ## 4. Discussion
-What reproduced, what didn't, and your best explanation of each difference.
-What was easy, what was hard, and what was missing from the paper.
+
+**What reproduced.** The core mechanism works: a Gaussian density fitted after training on the
+penultimate features of an ordinary softmax network flags OOD inputs better than softmax entropy,
+on both a far (SVHN) and a near (CIFAR-100) OOD set, at the cost of one pass over the training
+set and no change to training.
+
+**What did not.** In our setting DDU did not match the ensemble, and spectral normalisation made
+no measurable difference. Possible reasons, none of which we tested:
+
+- **Architecture.** The paper's main results use WideResNet-28-10. A ResNet-18 with residual
+  connections may already be "sensitive" enough (distances in the input stay distances in the
+  features) that adding SN's smoothness changes little. The paper's own Dirty-MNIST contrast uses
+  different architectures (LeNet, VGG-16), not the same ResNet with and without SN.
+- **The "-mod" changes in both arms.** Leaky ReLU and average-pool shortcuts are part of the
+  official recipe and we used them in both arms. They may already prevent much of the feature
+  collapse that SN is meant to prevent.
+- **Few seeds.** Three seeds cannot resolve differences below about 1–2 points on SVHN, where one
+  seed (seed 2) moves both arms by about 3 points.
+- **Smaller density gain.** The density-over-softmax gain on SVHN is much smaller than in the paper,
+  which is why DDU falls short of the ensemble. Whether that is due to ResNet-18 we cannot tell
+  without also training WideResNet-28-10, which was beyond our compute budget.
+
+**What was easy.** The official code is clear and complete for CIFAR-10, the hyperparameters can be
+read from it, and the density step is fast (seconds on a laptop).
+
+**What was hard or missing from the paper.**
+
+- The paper's Table 1 ECE is after temperature scaling, and the tuning of the temperature is not
+  described; our first ECE looked three times worse until we found this.
+- The official README and paper v3 give different DDU AUROCs on SVHN (98.09 ± 0.10 vs
+  97.86 ± 0.19). We compare with the paper.
+- Batch size and weight decay are not in the paper; we took them from the code.
+- The official Dirty-MNIST command does not run as written (`--dataset dirty-mnist` vs the
+  accepted `dirty_mnist`) and would train for 350 epochs instead of the paper's 50. The released
+  Ambiguous-MNIST has 6,000 test images × 10 labels, not the 10k test images the paper describes.
+- Spectral normalisation of convolutions depends on the input size, which is easy to get wrong
+  (we found and fixed a rounding error for 28×28 MNIST, 7 → 3 instead of 4 pixels after a stride of 2, before any Dirty-MNIST run).
+- Practical: one Kaggle version trained the wrong configuration under the right name; `train.py`
+  now refuses a run whose folder name contradicts its settings. All problems we hit are logged in
+  the [README](../README.md#problems--fixes-log).
 
 ## 5. Communication with the original authors
-If you contacted them, what you asked and what they said.
+
+We did not contact the authors.
