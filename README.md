@@ -32,15 +32,17 @@ ResNet-18 on CIFAR-10 and checks whether the claims hold.
 ## Status
 
 - [x] Implementation matched to the official code (see [`report/hyperparameters.md`](report/hyperparameters.md))
-- [x] Unit tests pass on CPU (38 tests)
+- [x] Unit tests pass on CPU (48 tests)
 - [x] First training run (`sn_seed0`) on Kaggle, measure time per epoch (~23.6 s/epoch on a T4, ~2.6 h per run)
 - [x] Second run (`nosn_seed0`): ~20.0 s/epoch on a T4, ~1.95 h of training
 - [x] `nosn_seed1` (~18.4 s/epoch, ~1.8 h), `sn_seed2` (~22.4 s/epoch, ~2.2 h), `nosn_seed2` (~19.5 s/epoch, ~1.9 h)
-- [ ] `sn_seed1`: queued on Kaggle (waiting for a GPU)
-- [x] Evaluate the five finished runs and the 3-member no-SN ensemble
-- [ ] Summarise and redraw the figures once `sn_seed1` is in
+- [x] `sn_seed1` (~22.3 s/epoch, ~2.2 h): it had run in version 3 of the Kaggle notebook on 17 Dec
+  but was never downloaded (see the 27 Dec entry in the problems log)
+- [x] Evaluate all six CIFAR-10 runs and the 3-member no-SN ensemble
+- [x] Summarise both arms and redraw the figures with all six runs
 - [x] Claim 3 code: Dirty-MNIST data, 1-channel ResNet-18, evaluation and figures; tested end to end on fake data
-- [ ] Claim 3: check the real Ambiguous-MNIST download, then the Dirty-MNIST runs (SN / no SN × 3 seeds)
+- [x] Claim 3: real Ambiguous-MNIST download passes its checksums; smoke test on Kaggle passes
+- [ ] Claim 3: the six Dirty-MNIST runs (SN / no SN × 3 seeds), running on Kaggle (`ddu-dirtymnist`)
 - [ ] Write [`report/REPORT.md`](report/REPORT.md)
 
 ## Results
@@ -49,23 +51,22 @@ Every number here is copied from the output of a script, never typed by hand. Th
 numbers are in
 [`report/hyperparameters.md`](report/hyperparameters.md#target-numbers-paper-v3-table-1-wideresnet-28-10-cifar-10).
 
-### Five of six runs (`sn_seed1` still to come)
+### All six CIFAR-10 runs
 
-All three no-SN seeds and SN seeds 0 and 2 have finished. Until `sn_seed1` is in, the SN arm has
-only two runs, so its spread is a rough guess. Output of
+Three seeds per arm. Output of
 `python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"` and
 `python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"`, unedited (values in %):
 
 ```
-ResNet-18 + SN (n=2 runs)
-  test_accuracy                                     94.92 ±  0.35
-  test_ece                                           2.77 ±  0.30
-  auroc[svhn_test][softmax_entropy]                 94.57 ±  0.72
-  auroc[svhn_test][msp]                             94.08 ±  0.64
-  auroc[svhn_test][gda_density]                     94.78 ±  2.89
-  auroc[cifar100_test][softmax_entropy]             88.80 ±  0.50
-  auroc[cifar100_test][msp]                         88.56 ±  0.46
-  auroc[cifar100_test][gda_density]                 90.09 ±  0.51
+ResNet-18 + SN (n=3 runs)
+  test_accuracy                                     95.01 ±  0.29
+  test_ece                                           2.65 ±  0.29
+  auroc[svhn_test][softmax_entropy]                 94.17 ±  0.85
+  auroc[svhn_test][msp]                             93.67 ±  0.83
+  auroc[svhn_test][gda_density]                     94.90 ±  2.05
+  auroc[cifar100_test][softmax_entropy]             88.86 ±  0.37
+  auroc[cifar100_test][msp]                         88.62 ±  0.35
+  auroc[cifar100_test][gda_density]                 90.19 ±  0.40
 ResNet-18, no SN (n=3 runs)
   test_accuracy                                     95.09 ±  0.14
   test_ece                                           2.46 ±  0.12
@@ -82,14 +83,17 @@ results/nosn_seed0 results/nosn_seed1 results/nosn_seed2 --out results/ensemble_
 (`results/ensemble_nosn/results.json`): accuracy 95.75 %, ECE 0.79 %, AUROC CIFAR-10 vs SVHN
 95.87 (predictive entropy) / 94.35 (mutual information), CIFAR-10 vs CIFAR-100 91.34 / 90.03.
 
-What this says so far:
+What this says:
 
-- **GDA density beats softmax entropy** in every run except `sn_seed2` on SVHN.
-- **Claim 1 (DDU ≈ ensemble) does not hold yet.** The 3-member ensemble is ahead of SN + GDA density
-  by about 1.1 points on SVHN and 1.25 on CIFAR-100.
-- **Claim 2 (SN is needed) is not supported yet.** SN and no SN are within noise of each other on
-  both OOD sets. Paired by seed, SN is ahead with GDA density on SVHN by 1.79 (seed 0) and 0.34
-  (seed 2).
+- **GDA density beats softmax entropy** in 11 of the 12 (run, OOD set) pairs; the exception is
+  `sn_seed2` on SVHN (92.74 vs 94.06). On average density is ahead by 0.73 (SVHN) and 1.33
+  (CIFAR-100) points with SN, and 1.14 and 1.17 without.
+- **Claim 1 (DDU ≈ ensemble) does not hold in our setting.** The 3-member ensemble is ahead of
+  SN + GDA density by 0.97 points on SVHN (95.87 vs 94.90 ± 2.05) and 1.15 on CIFAR-100
+  (91.34 vs 90.19 ± 0.40). On SVHN the gap is inside DDU's seed spread; on CIFAR-100 it is not.
+- **Claim 2 (SN is needed) is not supported.** SN and no SN are within noise of each other on both
+  OOD sets. Paired by seed, SN minus no SN with GDA density is +1.79, −0.42, +0.34 on SVHN and
+  +0.30, +0.22, −0.38 on CIFAR-100 (seeds 0, 1, 2): no consistent sign.
 - **Seed 2 is low in both arms on SVHN** (GDA density: `sn_seed2` 92.74, `nosn_seed2` 92.40, against
   95.03 to 96.82 for seeds 0 and 1). This is not an evaluation bug: refitting the Gaussians from the
   cached features gives the same AUROCs, no jitter was needed (`gda_jitter: 0.0`), and training was
@@ -120,7 +124,7 @@ CIFAR-100 (out-of-distribution), with the Gaussians fitted on the 45k training i
 per run: SN in the top row, no SN below it (Claim 2).*
 
 ROC curves for each run: [`sn_seed0`](report/figures/roc_sn_seed0.png),
-[`sn_seed2`](report/figures/roc_sn_seed2.png), [`nosn_seed0`](report/figures/roc_nosn_seed0.png),
+[`sn_seed1`](report/figures/roc_sn_seed1.png), [`sn_seed2`](report/figures/roc_sn_seed2.png), [`nosn_seed0`](report/figures/roc_nosn_seed0.png),
 [`nosn_seed1`](report/figures/roc_nosn_seed1.png), [`nosn_seed2`](report/figures/roc_nosn_seed2.png).
 The AUROCs in their legends are recomputed from the cached features and checked against each
 run's `results.json`.
@@ -217,7 +221,9 @@ Every problem we hit, what caused it and how it was fixed. Newest first.
 
 | Date | Problem | Cause | Fix | Status |
 |---|---|---|---|---|
-| 26 Dec 2026 | Version 4 of the Kaggle notebook (17 Dec) has no run in its output, so `sn_seed1` was never trained, although it looked like it had been | The log ends right after the dataset copy cell: training never started in that session | Started `sn_seed1` again; it is queued on Kaggle waiting for a GPU. Check each version's output for `runs/<name>/final.pt` before counting a run as done | Open: waiting for the GPU |
+| 27 Dec 2026 | Version 8 of the Kaggle notebook, the `sn_seed1` re-run, gave results identical to `nosn_seed2` down to every digit and every epoch's training loss | Only the name in the notebook's `RUN` dict had been changed: it read `{"name": "sn_seed1", "spectral_norm": False, "seed": 2}`, so it trained no-SN seed 2 again (the checkpoint's saved arguments confirm it; training is deterministic, hence the exact match) | Discarded version 8. `train.py` now refuses to start when a run folder named like `sn_seed1`, `nosn_seed0` or `dmnist_sn_seed2` contradicts the flags (`ddu.utils.run_name_mismatch`, tests in `tests/test_run_name.py`). The Dirty-MNIST notebook also checks each finished checkpoint's arguments | Fixed |
+| 27 Dec 2026 | The 26 Dec entry below was wrong: `sn_seed1` had been trained | Version **3** of the notebook (17 Dec) ran `sn_seed1` correctly (SN on, seed 1, 350 epochs, 22.3 s/epoch, test accuracy 95.18). Version 4 was a second attempt that stopped after the data copy, and only version 4's output had been checked | Downloaded version 3's output with `kaggle kernels output poonam0104/ddu-reproduction/3` (the CLI takes `owner/notebook/version`). Its training log matches no other run, and the code it used differs from the later runs only in Dirty-MNIST additions, so it is evaluated exactly like the others. To list what every version ran: `kaggle kernels pull <owner>/<notebook>/<version>` and read its `RUN` | Fixed |
+| 26 Dec 2026 | Version 4 of the Kaggle notebook (17 Dec) has no run in its output, so `sn_seed1` was never trained, although it looked like it had been | The log ends right after the dataset copy cell: training never started in that session | Started `sn_seed1` again (version 8). Check each version's output for `runs/<name>/final.pt` before counting a run as done | Wrong conclusion, see 27 Dec: version 3 had the run |
 | 17 Dec 2026 | The `nosn_seed0` Kaggle session did not use the dataset fix from 13 Dec: its output again held the datasets (740 MB `data/`) | The checkpoint's saved arguments say `data_dir: /kaggle/working/data`, so `train.py` ran without `--data-dir /kaggle/temp/data`. The run cloned the fixed code (`56cc0f9`), but a Kaggle notebook's cells are whatever was last saved in Kaggle's editor, and pushing a new `kaggle_train.ipynb` to GitHub does not change them | Before the next run, replace the Kaggle notebook's cells with `notebooks/kaggle_train.ipynb` from the repo (File → Import Notebook) and attach version 1's output as an input; the `%%bash` cell should print `copied datasets from ...`. Download only `runs/` and `results/` from the Output tab | Fixed: the 24 Dec runs (`nosn_seed1`, `sn_seed2`, `nosn_seed2`) read from `/kaggle/temp/data` and their outputs hold no datasets |
 | 17 Dec 2026 | `plot.py` printed `divide by zero` / `overflow` / `invalid value encountered in matmul` from `ddu/gmm.py` when refitting the Gaussians | A false warning from numpy 2.0 matmul with Apple's Accelerate BLAS on macOS, not a numerical problem: the scatter matrices are finite and agree with a float32 recomputation to ~1e-6 relative, it happens for both runs, and `plot.py`'s AUROCs match the `results.json` computed on Kaggle (OpenBLAS) | None needed; a newer numpy should drop the warning | Harmless |
 | 17 Dec 2026 | Spectral norm of the last stage would be estimated for the wrong input size on 28x28 MNIST | `models.py` computed each block's size after a stride as `size // stride`: right for CIFAR-10's 32, 16, 8, but MNIST's 7x7 maps become 4x4 after a stride of 2, not 3x3. The power iteration would then bound the conv on 3x3 inputs | `math.ceil(size / stride)`, as the official `_make_layer`. No effect on CIFAR-10 (all sizes even); a test checks every layer's size for MNIST | Fixed before any Dirty-MNIST run |
@@ -264,9 +270,9 @@ official code. Ambiguous-MNIST is downloaded on first use from the `data-v0.6.0`
 github.com/BlackHC/ddu_dirty_mnist (the release the official README names): 12,000 images with 10
 sampled labels each, the first 6,000 for training. As in the official loader, each image appears
 once per label and no noise is added (BlackHC's own package adds noise with std 0.05 by default).
-The md5 sums checked on download are the ones BlackHC's package pins for `data-v1.0.0`; the two
-releases have files of the same sizes, but whether they are identical is **not checked yet**: if
-they differ, the download stops with a checksum error.
+The md5 sums checked on download are the ones BlackHC's package pins for `data-v1.0.0`; the
+`data-v0.6.0` files match them (checked 27 Dec 2026: the download passes the checksums, 6,000
+train and 6,000 test images with 10 labels each).
 
 **Model and training.** ResNet-18 as for CIFAR-10, with one input channel and the spectral norms
 computed for 28x28 inputs, like the official `mnist=True` branch. Paper appendix D.1: 50 epochs,
