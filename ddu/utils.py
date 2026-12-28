@@ -17,13 +17,13 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-RUN_NAME = re.compile(r"^(?P<dmnist>dmnist_)?(?P<nores>nores_)?(?P<arm>sn|nosn)_seed(?P<seed>\d+)$")
+RUN_NAME = re.compile(r"^(?P<dmnist>dmnist_)?(?P<no_residual>no_residual_)?(?P<arm>sn|nosn)_seed(?P<seed>\d+)$")
 
 
 def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mod: bool,
                       no_residual: bool = False) -> str | None:
     """Check that a run folder named like the README's runs (sn_seed1, nosn_seed0, dmnist_sn_seed2,
-    nores_sn_seed0) was started with the settings its name says. Returns what is wrong, or None.
+    no_residual_sn_seed0) was started with the settings its name says. Returns what is wrong, or None.
 
     Added after a Kaggle version saved a no-SN seed-2 run as runs/sn_seed1: only the name in the
     notebook's RUN dict had been changed. Folders with other names (smoke tests) are not checked.
@@ -37,7 +37,7 @@ def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mo
         "seed": int(m["seed"]),
         # both CIFAR-10 arms use --mod (official command); Dirty-MNIST runs don't (official README)
         "mod": not m["dmnist"],
-        "no_residual": bool(m["nores"]),
+        "no_residual": bool(m["no_residual"]),
     }
     got = {"dataset": dataset, "spectral_norm": spectral_norm, "seed": seed, "mod": mod,
            "no_residual": no_residual}

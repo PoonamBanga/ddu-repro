@@ -12,8 +12,8 @@
                       (Claims 1 and 2); only once both arms and --ensemble have results
 
 Run names must start with "sn_" or "nosn_", as in the README; that is how a run's arm is found.
-Plot the nores_* runs (no residual connections) on their own, with --out report/figures/nores, so
-they are not mixed with the main runs and do not overwrite their figures.
+Plot the no_residual_* runs on their own, with --out report/figures/no_residual, so they are not
+mixed with the main runs and do not overwrite their figures.
 Each run's evaluate.py output is read from <results-root>/<run name>/. The histograms and ROC
 curves need the cached features in its features/ folder (not in git); runs without them are
 skipped. The GDA is refitted from those features exactly as evaluate.py does, and the AUROCs are
@@ -67,13 +67,13 @@ plt.rcParams.update({
 
 
 def arm_of(name: str) -> str:
-    # Claim 3 runs: dmnist_sn_seed0; runs without residual connections: nores_sn_seed0
-    base = name.removeprefix("dmnist_").removeprefix("nores_")
+    # Claim 3 runs: dmnist_sn_seed0; runs without residual connections: no_residual_sn_seed0
+    base = name.removeprefix("dmnist_").removeprefix("no_residual_")
     for arm in ARMS:
         if base.startswith(arm + "_"):
             return arm
-    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (after an optional 'dmnist_' or 'nores_') "
-                     "to tell its arm")
+    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (after an optional 'dmnist_' or "
+                     "'no_residual_') to tell its arm")
 
 
 @dataclass
@@ -207,6 +207,7 @@ def plot_density_grid(densities, path):
             ax.hist(np.clip(x, lo, hi), bins=bins, density=True, histtype="step", lw=1.8, color=color)
         ax.set_title(f"{run.name} ({ARMS[run.arm][0]})\noff axis, piled at edges: {' · '.join(outside)}", fontsize=9)
         ax.set_ylabel("Density")
+        ax.xaxis.set_major_locator(plt.MaxNLocator(5))  # long tick labels overlap with more
     for r, arm in enumerate(rows):
         for c in range(col[arm], ncols):
             axes[r, c].axis("off")

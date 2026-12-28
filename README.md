@@ -14,7 +14,8 @@ ResNet-18 on CIFAR-10 and Dirty-MNIST and checks whether the claims hold. The fu
 **Outcome:** feature density beats softmax for OOD detection, as the paper says, and Claim 3 (entropy
 measures ambiguity, density measures unfamiliarity) reproduces with the paper's numbers. A single
 DDU model did not match a 3-member ensemble (Claim 1), and spectral normalisation made no measurable
-difference (Claim 2), with ResNet-18 and three seeds.
+difference (Claim 2), with or without residual connections, with ResNet-18 and three seeds. The
+residual connections themselves did help: removing them made OOD detection worse.
 
 ## Contents
 
@@ -54,7 +55,10 @@ difference (Claim 2), with ResNet-18 and three seeds.
 - [x] Evaluate, summarise and plot the Dirty-MNIST runs
 - [x] Write [`report/REPORT.md`](report/REPORT.md)
 - [x] Code for the follow-up to Claim 2: ResNet-18 without residual connections (`--no-residual`)
-- [ ] Follow-up to Claim 2: seed 0 of both arms, then seeds 1 and 2 if training looks healthy
+- [x] Follow-up to Claim 2: the six runs without residual connections (SN 2.39 to 2.44 h, no SN 1.77 to
+  1.85 h of training each), evaluated and written up
+
+The study is finished; no more runs are planned.
 
 ## Results
 
@@ -139,6 +143,54 @@ ROC curves for each run: [`sn_seed0`](report/figures/roc_sn_seed0.png),
 [`nosn_seed1`](report/figures/roc_nosn_seed1.png), [`nosn_seed2`](report/figures/roc_nosn_seed2.png).
 The AUROCs in their legends are recomputed from the cached features and checked against each
 run's `results.json`.
+
+### Without residual connections (follow-up to Claim 2)
+
+Three seeds per arm, same settings as the main runs but with every shortcut removed. Output of
+`python scripts/summarise.py results/no_residual_sn_seed* --label "No residual, SN"` and
+`python scripts/summarise.py results/no_residual_nosn_seed* --label "No residual, no SN"`, unedited
+(values in %):
+
+```
+No residual, SN (n=3 runs)
+  test_accuracy                                     94.64 ±  0.17
+  test_ece                                           3.45 ±  0.15
+  auroc[svhn_test][softmax_entropy]                 91.68 ±  1.33
+  auroc[svhn_test][msp]                             91.44 ±  1.24
+  auroc[svhn_test][gda_density]                     92.79 ±  0.49
+  auroc[cifar100_test][softmax_entropy]             85.12 ±  0.34
+  auroc[cifar100_test][msp]                         84.99 ±  0.33
+  auroc[cifar100_test][gda_density]                 89.10 ±  0.16
+No residual, no SN (n=3 runs)
+  test_accuracy                                     94.62 ±  0.04
+  test_ece                                           3.52 ±  0.07
+  auroc[svhn_test][softmax_entropy]                 91.55 ±  1.68
+  auroc[svhn_test][msp]                             91.22 ±  1.63
+  auroc[svhn_test][gda_density]                     92.28 ±  1.22
+  auroc[cifar100_test][softmax_entropy]             85.50 ±  0.47
+  auroc[cifar100_test][msp]                         85.38 ±  0.48
+  auroc[cifar100_test][gda_density]                 89.23 ±  0.20
+```
+
+What this says:
+
+- **Conclusion: of the paper's two ingredients, residual connections matter here and SN does not.**
+- **SN still makes no difference.** Paired by seed, SN minus no SN with GDA density is +0.66, +1.45,
+  −0.59 on SVHN and +0.23, −0.39, −0.22 on CIFAR-100 (seeds 0, 1, 2): no consistent sign, just as
+  with residual connections. So the residual connections are not what makes SN unnecessary here.
+- **The residual connections themselves help.** Without them GDA density loses about 1 point on
+  CIFAR-100, in all six seed-by-seed comparisons, and about 2 points on SVHN on average, where the
+  seeds vary a lot (from 4.63 lower to 0.86 higher). Accuracy drops by about 0.4 points.
+- **Density still beats softmax entropy** in 11 of the 12 (run, OOD set) pairs, by 3.7 to 4.0 points
+  on CIFAR-100; the exception is `no_residual_nosn_seed2` on SVHN (93.26 vs 93.44).
+
+These runs were trained on Kaggle under the names `nores_sn_seed0`, `nores_nosn_seed0`, ... and
+renamed afterwards, which is why the `ckpt` path in their `results.json` has the old name.
+
+![GDA log-density without residual connections](report/figures/no_residual/gda_density.png)
+
+Also in `report/figures/no_residual/`: the [training curves](report/figures/no_residual/training.png)
+and a ROC figure per run.
 
 ### All six Dirty-MNIST runs (Claim 3)
 
@@ -246,11 +298,11 @@ versions have the same weights and the same initialisation for a given seed:
 
 ```bash
 for seed in 0 1 2; do
-  python scripts/train.py --spectral-norm --mod --no-residual --seed $seed --out runs/nores_sn_seed$seed
-  python scripts/train.py                 --mod --no-residual --seed $seed --out runs/nores_nosn_seed$seed
+  python scripts/train.py --spectral-norm --mod --no-residual --seed $seed --out runs/no_residual_sn_seed$seed
+  python scripts/train.py                 --mod --no-residual --seed $seed --out runs/no_residual_nosn_seed$seed
 done
 # evaluate each run as above, then plot them separately from the main runs:
-python scripts/plot.py runs/nores_sn_seed* runs/nores_nosn_seed* --out report/figures/nores
+python scripts/plot.py runs/no_residual_sn_seed* runs/no_residual_nosn_seed* --out report/figures/no_residual
 ```
 
 Claim 3, Dirty-MNIST. The official command trains ResNet-18 with `-sn --coeff 3.0` and no `-mod`;
@@ -335,10 +387,15 @@ scripts/
                         for any set of runs -> report/figures/
 notebooks/kaggle_train.ipynb   runs the GPU steps on Kaggle
 report/                        hyperparameter comparison, paper target numbers, report template
-report/figures/                PNGs from scripts/plot.py
+report/figures/                PNGs from scripts/plot.py and scripts/plot_dirty_mnist.py
+report/figures/no_residual/    the same figures for the runs without residual connections
 runs/<run>/log.jsonl           per-epoch training log (the only file from runs/ in git)
+results/<run>/results.json     accuracy, ECE and AUROCs of each run (cached features are not in git)
 tests/                         CPU unit tests (pytest), incl. exact checks of the spectral norm bound
 ```
+
+Run names: `sn_seed0` / `nosn_seed0` are the CIFAR-10 runs with and without spectral normalisation;
+the prefix `dmnist_` means Dirty-MNIST and `no_residual_` means no residual connections.
 
 Claim 3 adds `ddu/claim3.py` (its metrics, shared by the evaluate and plot scripts),
 `scripts/evaluate_dirty_mnist.py` and `scripts/plot_dirty_mnist.py`; `train.py --dataset dirty_mnist`

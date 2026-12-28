@@ -8,21 +8,23 @@ study: this repository. Every number below is copied from a script's output (`sc
 
 ## Summary
 
-We re-implemented DDU with ResNet-18 and trained twelve models on free Kaggle T4 GPUs: on CIFAR-10
+We re-implemented DDU with ResNet-18 and trained eighteen models on free Kaggle T4 GPUs: on CIFAR-10
 and on Dirty-MNIST, three seeds with spectral normalisation (SN) and three without. The CIFAR-10
-no-SN models also form a 3-member deep ensemble. The outcome in one line each:
+no-SN models also form a 3-member deep ensemble. Six more CIFAR-10 models without residual
+connections follow up on Claim 2. The outcome in one line each:
 
 | Claim | Reproduced? | In short |
 |---|---|---|
 | Feature density beats softmax entropy for OOD detection (part of Claims 1 and 3) | **Yes, but smaller** | density is ahead in 11 of 12 (run, OOD set) pairs, by 0.73 (SVHN) and 1.33 (CIFAR-100) points on average with SN; the paper reports 3.42 and 1.95 |
 | 1. A single DDU model ≈ a deep ensemble | **No** (in our setting) | the 3-member ensemble is ahead by 0.97 (SVHN) and 1.15 (CIFAR-100) points |
-| 2. Spectral normalisation is needed | **Not supported** | SN vs no SN differs by less than the seed-to-seed spread, with no consistent sign |
+| 2. Spectral normalisation is needed | **Not supported** | SN vs no SN differs by less than the seed-to-seed spread, with no consistent sign, with or without residual connections |
 | 3. Entropy captures aleatoric, density epistemic uncertainty (Dirty-MNIST) | **Yes** | entropy separates ambiguous from clean digits (AUROC 96.8), density separates them from Fashion-MNIST (99.9) and not from clean digits (68.3); density AUROC vs Fashion-MNIST 99.90 against the paper's 99.91 |
 
 On CIFAR-10 our absolute numbers are lower than the paper's across the board (accuracy 95.0 vs
 96.0, DDU AUROC on SVHN 94.9 vs 97.9), as expected from the smaller ResNet-18 instead of
 WideResNet-28-10. On Dirty-MNIST, where the paper also uses ResNet-18, our numbers match the paper's.
-SN made no measurable difference on either dataset.
+SN made no measurable difference on either dataset. Of the paper's two ingredients for a well-behaved
+feature space, residual connections helped OOD detection in our setting and SN did not.
 
 ## 1. Scope of reproducibility
 
@@ -60,7 +62,7 @@ comparison of paper, official code and this study is in [`hyperparameters.md`](h
 - **Uncertainty scores:** softmax entropy and maximum softmax probability (MSP) from the logits;
   GDA log-density from the 512 penultimate features, with a full covariance per class fitted on the
   same 45,000 training images, adding the official code's jitter values only if a covariance cannot
-  be decomposed (it never needed any: `gda_jitter` is 0 for all six runs).
+  be decomposed (it never needed any: `gda_jitter` is 0 for every CIFAR-10 run).
 - **Ensemble:** the three no-SN models, scored with predictive entropy and mutual information of
   the averaged softmax.
 - **Metrics:** test accuracy; ECE with 15 equal-width bins, **before** temperature scaling; OOD
@@ -88,7 +90,8 @@ minutes of evaluation per run. The ensemble needs no extra training.
 
 Dirty-MNIST, 50 epochs per run, all six in one Kaggle session: SN 37.2–37.3 min per run
 (~44.7 s/epoch), no SN 28.8–28.9 min (~34.6 s/epoch), so SN costs about 29% more per epoch here.
-3.3 GPU hours of training. **15.6 GPU hours for the whole study.**
+3.3 GPU hours of training. The six runs without residual connections: SN 2.39–2.44 h, no SN
+1.77–1.85 h per run, 12.7 GPU hours. **28.3 GPU hours of training for the whole study.**
 
 ## 3. Results
 
@@ -132,6 +135,46 @@ make it *easier* for DDU to match it, so the gap is not explained by ensemble si
 without SN: in every run the SVHN and CIFAR-100 densities sit clearly below CIFAR-10's.
 
 ![GDA log-density histograms](figures/gda_density.png)
+
+**Follow-up: without residual connections.** The paper relies on residual connections and SN
+together, so ResNet-18's residual connections might be what makes SN unnecessary here. To test that
+we removed every shortcut and retrained both arms with the same three seeds. The shortcuts have no
+parameters, so the network keeps the same weights and initialisation. This is not in the paper.
+
+| Without residual connections | Accuracy | ECE | AUROC SVHN | AUROC CIFAR-100 |
+|---|---|---|---|---|
+| SN + GDA density | 94.64 ± 0.17 | 3.45 ± 0.15 | 92.79 ± 0.49 | 89.10 ± 0.16 |
+| SN + softmax entropy | | | 91.68 ± 1.33 | 85.12 ± 0.34 |
+| no SN + GDA density | 94.62 ± 0.04 | 3.52 ± 0.07 | 92.28 ± 1.22 | 89.23 ± 0.20 |
+| no SN + softmax entropy | | | 91.55 ± 1.68 | 85.50 ± 0.47 |
+
+SN still makes no difference: SN minus no SN with GDA density, paired by seed, is +0.66, +1.45 and
+−0.59 on SVHN and +0.23, −0.39 and −0.22 on CIFAR-100. The mean differences (+0.51 and −0.12) are
+about the same as with residual connections (+0.57 and +0.05). So the residual connections are not
+what makes SN unnecessary in our setting.
+
+The residual connections do help on their own. Without them density AUROC on CIFAR-100 is lower in
+all six seed-by-seed comparisons, by 1.08 (SN) and 0.92 (no SN) points on average. On SVHN it is
+lower by about 2 points on average in both arms, but the seeds vary from 4.63 lower to 0.86 higher.
+Softmax entropy loses more on CIFAR-100 (3.75 and 3.47 points), so density's lead there grows from
+about 1.3 to about 4 points.
+
+![GDA log-density without residual connections](figures/no_residual/gda_density.png)
+
+**Conclusion of the follow-up.** The paper names two ingredients for a well-behaved feature space,
+residual connections and SN. In our setting only the first one matters: removing the residual
+connections lowers density AUROC in 11 of 12 seed-by-seed comparisons (all but `nosn_seed2` on
+SVHN), while adding SN changes nothing consistently, with or without them. Removing them also costs
+about 0.4 points of accuracy, so part of the drop may come from a weaker network overall rather than
+from its feature space.
+
+**The SN limit is rarely reached.** SN here only rescales a layer whose norm exceeds the coefficient
+of 3. In the final weights of the three CIFAR-10 SN runs that is true for 0, 0 and 1 of the 17
+convolutions (largest norms 2.80, 2.78 and 3.20), and for none in the three Dirty-MNIST SN runs.
+So at the end of training the SN models with residual connections are almost unconstrained, which may
+be part of why SN makes no difference there. Without residual connections the limit is reached in 4
+of 17 convolutions in all three runs (largest norms 3.69, 3.63 and 3.59), and SN still does not
+help. We looked only at the final weights, so SN could have acted more earlier in training.
 
 **Seed 2 is low in both arms on SVHN** (92.74 with SN, 92.40 without, against 95.03–96.82 for seeds
 0 and 1). It is not an evaluation error: refitting the Gaussians from the cached features gives the
@@ -190,8 +233,8 @@ one standard deviation.
 **SN on Dirty-MNIST: no difference again.** With density, SN minus no SN, paired by seed, is
 +0.05, +0.02 and −0.01 AUROC points vs Fashion-MNIST; the ResNet-18 without SN separates the two
 kinds of uncertainty just as well. The paper's contrast here is with LeNet and VGG-16 without SN,
-which have no residual connections; our result fits the idea that ResNet-18's residual connections,
-not SN, keep its features apart, but we did not test that directly.
+which have no residual connections. On CIFAR-10 we checked whether ResNet-18's residual connections
+explain this and found they do not (see the follow-up above); we did not repeat that on Dirty-MNIST.
 
 **Accuracy and calibration.** Dirty-MNIST test accuracy is 83.5% because the Ambiguous-MNIST labels
 are sampled and disagree, so no model can get them all right; on clean MNIST test the models reach
@@ -210,13 +253,16 @@ entropy measures aleatoric uncertainty (ambiguous inputs) and feature density me
 uncertainty (unfamiliar inputs), so the two scores complement each other.
 
 **What did not.** In our setting DDU did not match the ensemble, and spectral normalisation made
-no measurable difference, on CIFAR-10 or on Dirty-MNIST. Possible reasons, none of which we tested:
+no measurable difference, on CIFAR-10 or on Dirty-MNIST. Possible reasons, none of them settled:
 
 - **Architecture.** The paper's main results use WideResNet-28-10. A ResNet-18 with residual
   connections may already be "sensitive" enough (distances in the input stay distances in the
   features) that adding SN's smoothness changes little. The paper's own Dirty-MNIST contrast uses
   different architectures (LeNet, VGG-16), not the same ResNet with and without SN; with the same
-  ResNet-18, our no-SN models did as well as the SN ones.
+  ResNet-18, our no-SN models did as well as the SN ones. We tested the
+  residual-connection part of this: without them SN still makes no difference (section 3).
+- **SN is rarely active.** With coefficient 3 and residual connections, almost no layer reaches the
+  limit by the end of training (section 3). A smaller coefficient would constrain the network more; we did not try one.
 - **The "-mod" changes in both arms.** Leaky ReLU and average-pool shortcuts are part of the
   official recipe and we used them in both arms. They may already prevent much of the feature
   collapse that SN is meant to prevent.
@@ -231,8 +277,8 @@ no measurable difference, on CIFAR-10 or on Dirty-MNIST. Possible reasons, none 
   numbers match.
 
 **Next steps**, in order of cost: two more seeds per CIFAR-10 arm (about 9 GPU hours; 5 seeds and a
-5-member ensemble like the paper's); the same ResNet-18 without residual connections, to test
-whether they are what makes SN unnecessary; WideResNet-28-10 runs (100+ GPU hours).
+5-member ensemble like the paper's); SN with a coefficient below 3, so that it actually constrains
+the network (about 7 GPU hours for three seeds); WideResNet-28-10 runs (100+ GPU hours).
 
 **What was easy.** The official code is clear and complete for CIFAR-10, the hyperparameters can be
 read from it, and the density step is fast (seconds on a laptop).

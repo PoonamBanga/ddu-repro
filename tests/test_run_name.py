@@ -45,7 +45,7 @@ def test_train_refuses_before_training(tmp_path):
 
 
 def test_no_residual_names():
-    assert run_name_mismatch("runs/nores_sn_seed0", "cifar10", True, 0, True, no_residual=True) is None
-    assert run_name_mismatch("runs/nores_nosn_seed1", "cifar10", False, 1, True, no_residual=True) is None
-    assert "no_residual" in run_name_mismatch("runs/nores_sn_seed0", "cifar10", True, 0, True)
+    assert run_name_mismatch("runs/no_residual_sn_seed0", "cifar10", True, 0, True, no_residual=True) is None
+    assert run_name_mismatch("runs/no_residual_nosn_seed1", "cifar10", False, 1, True, no_residual=True) is None
+    assert "no_residual" in run_name_mismatch("runs/no_residual_sn_seed0", "cifar10", True, 0, True)
     assert "no_residual" in run_name_mismatch("runs/sn_seed0", "cifar10", True, 0, True, no_residual=True)

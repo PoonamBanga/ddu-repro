@@ -10,7 +10,7 @@ Example (one of the six runs; both arms use --mod so only SN differs):
 Claim 3 (official README command: "-sn --coeff 3.0", no "-mod"):
     python scripts/train.py --dataset dirty_mnist --spectral-norm --seed 0 --out runs/dmnist_sn_seed0
 Without residual connections (follow-up to Claim 2, not in the paper):
-    python scripts/train.py --spectral-norm --mod --no-residual --seed 0 --out runs/nores_sn_seed0
+    python scripts/train.py --spectral-norm --mod --no-residual --seed 0 --out runs/no_residual_sn_seed0
 Smoke test on CPU:
     python scripts/train.py --epochs 1 --limit 256 --out runs/smoke
 """
