@@ -52,3 +52,33 @@ def test_state_dict_round_trip():
     m.eval(), m2.eval()
     x = torch.randn(1, 3, 32, 32)
     assert torch.allclose(m(x), m2(x))
+
+
+def test_no_residual_keeps_the_same_weights_but_changes_the_output():
+    models = []
+    for residual in (True, False):
+        torch.manual_seed(0)
+        models.append(ResNet18(spectral_norm=True, mod=True, residual=residual).eval())
+    with_res, without = models
+    a, b = with_res.state_dict(), without.state_dict()
+    assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
+    x = torch.randn(2, 3, 32, 32)
+    assert without(x).shape == (2, 10)
+    assert not torch.allclose(with_res(x), without(x))
+
+
+@pytest.mark.parametrize("mod", [False, True])
+def test_no_residual_block_has_no_path_around_the_convs(mod):
+    m = ResNet18(mod=mod, residual=False).eval()
+    x = torch.randn(1, 64, 32, 32)
+    for block in m.layers[0]:
+        nn.init.zeros_(block.conv2.weight)  # the only path is now cut, so the block must output 0
+        assert torch.count_nonzero(block(x)) == 0
+    assert not any(isinstance(c, nn.Conv2d) and c.kernel_size == (1, 1) for c in m.modules())
+
+
+def test_build_model_reads_no_residual_and_old_checkpoints_default_to_residual():
+    from ddu.utils import build_model
+    args = {"spectral_norm": True, "mod": True, "coeff": 3.0}
+    assert all(b.residual for stage in build_model(args).layers for b in stage)
+    assert not any(b.residual for stage in build_model({**args, "no_residual": True}).layers for b in stage)

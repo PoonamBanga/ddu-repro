@@ -9,6 +9,8 @@ Example (one of the six runs; both arms use --mod so only SN differs):
     python scripts/train.py --mod --seed 0 --out runs/nosn_seed0
 Claim 3 (official README command: "-sn --coeff 3.0", no "-mod"):
     python scripts/train.py --dataset dirty_mnist --spectral-norm --seed 0 --out runs/dmnist_sn_seed0
+Without residual connections (follow-up to Claim 2, not in the paper):
+    python scripts/train.py --spectral-norm --mod --no-residual --seed 0 --out runs/nores_sn_seed0
 Smoke test on CPU:
     python scripts/train.py --epochs 1 --limit 256 --out runs/smoke
 """
@@ -43,6 +45,8 @@ def parse_args():
     p.add_argument("--spectral-norm", action="store_true", help="'-sn' in the official code")
     p.add_argument("--mod", action="store_true",
                    help="'-mod' in the official code: LeakyReLU + average-pool shortcuts. Their DDU command uses it.")
+    p.add_argument("--no-residual", action="store_true",
+                   help="remove all shortcuts (not in the official code), to test if they make SN unnecessary")
     p.add_argument("--coeff", type=float, default=3.0, help="SN coefficient (official default 3.0)")
     # Defaults match the official code (utils/args.py, train.py) and paper appendix D.2:
     # SGD, lr 0.1, momentum 0.9, no Nesterov, weight decay 5e-4, 350 epochs, x0.1 at 150 and 250,
@@ -72,7 +76,8 @@ def parse_args():
         if getattr(args, k) is None:
             setattr(args, k, v)
     # Stop before any training if the folder name (e.g. sn_seed1) contradicts the flags.
-    problem = run_name_mismatch(args.out, args.dataset, args.spectral_norm, args.seed, args.mod)
+    problem = run_name_mismatch(args.out, args.dataset, args.spectral_norm, args.seed, args.mod,
+                                args.no_residual)
     if problem:
         p.error(problem)
     return args

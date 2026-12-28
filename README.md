@@ -38,7 +38,7 @@ difference (Claim 2), with ResNet-18 and three seeds.
 ## Status
 
 - [x] Implementation matched to the official code (see [`report/hyperparameters.md`](report/hyperparameters.md))
-- [x] Unit tests pass on CPU (48 tests)
+- [x] Unit tests pass on CPU (53 tests)
 - [x] First training run (`sn_seed0`) on Kaggle, measure time per epoch (~23.6 s/epoch on a T4, ~2.6 h per run)
 - [x] Second run (`nosn_seed0`): ~20.0 s/epoch on a T4, ~1.95 h of training
 - [x] `nosn_seed1` (~18.4 s/epoch, ~1.8 h), `sn_seed2` (~22.4 s/epoch, ~2.2 h), `nosn_seed2` (~19.5 s/epoch, ~1.9 h)
@@ -53,6 +53,8 @@ difference (Claim 2), with ResNet-18 and three seeds.
   checked against its run name
 - [x] Evaluate, summarise and plot the Dirty-MNIST runs
 - [x] Write [`report/REPORT.md`](report/REPORT.md)
+- [x] Code for the follow-up to Claim 2: ResNet-18 without residual connections (`--no-residual`)
+- [ ] Follow-up to Claim 2: seed 0 of both arms, then seeds 1 and 2 if training looks healthy
 
 ## Results
 
@@ -210,7 +212,7 @@ python scripts/train.py --spectral-norm --mod --epochs 1 --limit 256 --out runs/
 
 Open [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) on Kaggle. In the notebook
 settings turn on **GPU** and **Internet** (Internet needs a phone-verified Kaggle account).
-Set `RUN` in the first cell, then **Save Version → Save & Run All (Commit)**. Download
+Set `RUNS` in the first cell (with **GPU T4 x2**, two runs train at the same time), then **Save Version → Save & Run All (Commit)**. Download
 `runs/` and `results/` from the version's Output tab.
 
 To skip the dataset downloads (~1 h), attach an input that has `cifar-10-python.tar.gz` next to
@@ -236,6 +238,19 @@ python scripts/evaluate_ensemble.py --members results/nosn_seed0 results/nosn_se
 python scripts/summarise.py results/sn_seed* --label "ResNet-18 + SN"
 python scripts/summarise.py results/nosn_seed* --label "ResNet-18, no SN"
 python scripts/plot.py runs/sn_seed* runs/nosn_seed* --ensemble results/ensemble_nosn   # -> report/figures/
+```
+
+Follow-up to Claim 2 (not in the paper): the same six runs without residual connections, to test
+whether those are what makes SN unnecessary. With `--mod` the shortcuts have no parameters, so both
+versions have the same weights and the same initialisation for a given seed:
+
+```bash
+for seed in 0 1 2; do
+  python scripts/train.py --spectral-norm --mod --no-residual --seed $seed --out runs/nores_sn_seed$seed
+  python scripts/train.py                 --mod --no-residual --seed $seed --out runs/nores_nosn_seed$seed
+done
+# evaluate each run as above, then plot them separately from the main runs:
+python scripts/plot.py runs/nores_sn_seed* runs/nores_nosn_seed* --out report/figures/nores
 ```
 
 Claim 3, Dirty-MNIST. The official command trains ResNet-18 with `-sn --coeff 3.0` and no `-mod`;

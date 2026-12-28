@@ -23,6 +23,10 @@ pixels and the last stage outputs 4x4 (7 -> 4 with stride 2). Sizes are rounded 
 stride, as in the official _make_layer (math.ceil); for CIFAR-10 every size is even, so this
 changes nothing there.
 
+residual=False (not in the paper or the official code) removes every shortcut, to test whether the
+residual connections are what makes SN unnecessary (Claim 2). With mod=True the shortcuts have no
+parameters, so the network keeps exactly the same weights and initialisation without them.
+
 Known deviation: the paper's CIFAR-10 model is WideResNet-28-10 (their README's
 command uses --model wide_resnet). We use their ResNet-18 to save compute.
 """
@@ -136,15 +140,17 @@ class AvgPoolShortcut(nn.Module):
 
 
 class BasicBlock(nn.Module):
-    def __init__(self, in_planes: int, planes: int, stride: int, input_size: int, sn: dict, mod: bool):
+    def __init__(self, in_planes: int, planes: int, stride: int, input_size: int, sn: dict, mod: bool,
+                 residual: bool = True):
         super().__init__()
+        self.residual = residual
         self.activation = F.leaky_relu if mod else F.relu
         self.conv1 = make_conv(in_planes, planes, 3, stride, input_size, **sn)
         self.bn1 = nn.BatchNorm2d(planes)
         self.conv2 = make_conv(planes, planes, 3, 1, math.ceil(input_size / stride), **sn)
         self.bn2 = nn.BatchNorm2d(planes)
         self.shortcut = nn.Sequential()
-        if stride != 1 or in_planes != planes:
+        if residual and (stride != 1 or in_planes != planes):
             if mod:
                 self.shortcut = AvgPoolShortcut(stride, in_planes, planes)
             else:
@@ -154,12 +160,15 @@ class BasicBlock(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.activation(self.bn1(self.conv1(x)))
         out = self.bn2(self.conv2(out))
-        return self.activation(out + self.shortcut(x))
+        if self.residual:
+            out = out + self.shortcut(x)
+        return self.activation(out)
 
 
 class ResNet18(nn.Module):
     def __init__(self, num_classes: int = 10, spectral_norm: bool = False, mod: bool = False,
-                 coeff: float = 3.0, n_power_iterations: int = 1, in_channels: int = 3, input_size: int = 32):
+                 coeff: float = 3.0, n_power_iterations: int = 1, in_channels: int = 3, input_size: int = 32,
+                 residual: bool = True):
         super().__init__()
         sn = dict(spectral_norm=spectral_norm, coeff=coeff, n_power_iterations=n_power_iterations)
         self.activation = F.leaky_relu if mod else F.relu
@@ -168,8 +177,8 @@ class ResNet18(nn.Module):
         layers, in_planes, size = [], 64, input_size
         for planes, stride in [(64, 1), (128, 2), (256, 2), (512, 2)]:
             out_size = math.ceil(size / stride)
-            layers.append(nn.Sequential(BasicBlock(in_planes, planes, stride, size, sn, mod),
-                                        BasicBlock(planes, planes, 1, out_size, sn, mod)))
+            layers.append(nn.Sequential(BasicBlock(in_planes, planes, stride, size, sn, mod, residual),
+                                        BasicBlock(planes, planes, 1, out_size, sn, mod, residual)))
             in_planes, size = planes, out_size
         self.layers = nn.Sequential(*layers)
         self.fc = nn.Linear(512, num_classes)  # not spectrally normalised, as in the official code

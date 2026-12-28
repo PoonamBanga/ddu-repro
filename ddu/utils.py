@@ -17,12 +17,13 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-RUN_NAME = re.compile(r"^(?P<dmnist>dmnist_)?(?P<arm>sn|nosn)_seed(?P<seed>\d+)$")
+RUN_NAME = re.compile(r"^(?P<dmnist>dmnist_)?(?P<nores>nores_)?(?P<arm>sn|nosn)_seed(?P<seed>\d+)$")
 
 
-def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mod: bool) -> str | None:
-    """Check that a run folder named like the README's runs (sn_seed1, nosn_seed0, dmnist_sn_seed2)
-    was started with the settings its name says. Returns what is wrong, or None.
+def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mod: bool,
+                      no_residual: bool = False) -> str | None:
+    """Check that a run folder named like the README's runs (sn_seed1, nosn_seed0, dmnist_sn_seed2,
+    nores_sn_seed0) was started with the settings its name says. Returns what is wrong, or None.
 
     Added after a Kaggle version saved a no-SN seed-2 run as runs/sn_seed1: only the name in the
     notebook's RUN dict had been changed. Folders with other names (smoke tests) are not checked.
@@ -36,8 +37,10 @@ def run_name_mismatch(out: str, dataset: str, spectral_norm: bool, seed: int, mo
         "seed": int(m["seed"]),
         # both CIFAR-10 arms use --mod (official command); Dirty-MNIST runs don't (official README)
         "mod": not m["dmnist"],
+        "no_residual": bool(m["nores"]),
     }
-    got = {"dataset": dataset, "spectral_norm": spectral_norm, "seed": seed, "mod": mod}
+    got = {"dataset": dataset, "spectral_norm": spectral_norm, "seed": seed, "mod": mod,
+           "no_residual": no_residual}
     wrong = [f"{k}={got[k]} (name says {want[k]})" for k in want if got[k] != want[k]]
     return f"run folder '{Path(out).name}' does not match its settings: " + ", ".join(wrong) if wrong else None
 
@@ -62,9 +65,11 @@ INPUT_SHAPES = {"cifar10": (3, 32), "dirty_mnist": (1, 28)}
 
 def build_model(args: dict) -> ResNet18:
     # Checkpoints from before Claim 3 have no "dataset": they are all CIFAR-10.
+    # Checkpoints from before --no-residual have no "no_residual": they all have residual connections.
     in_channels, input_size = INPUT_SHAPES[args.get("dataset", "cifar10")]
     return ResNet18(num_classes=10, spectral_norm=args["spectral_norm"], mod=args.get("mod", False),
-                    coeff=args["coeff"], in_channels=in_channels, input_size=input_size)
+                    coeff=args["coeff"], in_channels=in_channels, input_size=input_size,
+                    residual=not args.get("no_residual", False))
 
 
 def load_model_from_checkpoint(path: str, device="cpu") -> ResNet18:

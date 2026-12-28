@@ -12,6 +12,8 @@
                       (Claims 1 and 2); only once both arms and --ensemble have results
 
 Run names must start with "sn_" or "nosn_", as in the README; that is how a run's arm is found.
+Plot the nores_* runs (no residual connections) on their own, with --out report/figures/nores, so
+they are not mixed with the main runs and do not overwrite their figures.
 Each run's evaluate.py output is read from <results-root>/<run name>/. The histograms and ROC
 curves need the cached features in its features/ folder (not in git); runs without them are
 skipped. The GDA is refitted from those features exactly as evaluate.py does, and the AUROCs are
@@ -65,11 +67,12 @@ plt.rcParams.update({
 
 
 def arm_of(name: str) -> str:
-    base = name[len("dmnist_"):] if name.startswith("dmnist_") else name  # Claim 3 runs: dmnist_sn_seed0
+    # Claim 3 runs: dmnist_sn_seed0; runs without residual connections: nores_sn_seed0
+    base = name.removeprefix("dmnist_").removeprefix("nores_")
     for arm in ARMS:
         if base.startswith(arm + "_"):
             return arm
-    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (or 'dmnist_sn_', 'dmnist_nosn_') "
+    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (after an optional 'dmnist_' or 'nores_') "
                      "to tell its arm")
 
 
