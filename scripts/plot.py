@@ -24,29 +24,20 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from sklearn.metrics import roc_curve  # noqa: E402
 
 from ddu.gmm import GaussianDensity  # noqa: E402
-from ddu.metrics import entropy, ood_auroc, softmax  # noqa: E402
+from ddu.metrics import auroc_per_score, ood_auroc, softmax_and_density_scores  # noqa: E402
+from ddu.plotting import AQUA, ARMS, BLUE, ORANGE, TEXT, TEXT_2, find_runs, plot_training, plt  # noqa: E402
+from ddu.utils import load_cached_features  # noqa: E402
 
-# First three slots of a categorical palette validated for colour-vision deficiency (all pairs).
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-TEXT, TEXT_2, GRID = "#191919", "#666666", "#e3e3e3"
-
-ARMS = {"sn": ("SN", BLUE), "nosn": ("no SN", ORANGE)}  # colour = arm in training.png and auroc_summary.png
 ENSEMBLE_COLOR = AQUA
-SEED_STYLES = ["-", "--", ":"]
 OODS = ["svhn_test", "cifar100_test"]
 SETS = {"cifar10_test": ("CIFAR-10 test (in-dist.)", BLUE),  # colour = dataset in gda_density.png
         "svhn_test": ("SVHN test (OOD)", ORANGE),
@@ -57,133 +48,29 @@ SCORES = {"softmax_entropy": ("Softmax entropy", BLUE, "-"),
           "gda_density": ("GDA density (DDU)", AQUA, "-")}
 SHORT = {"cifar10_test": "C10", "svhn_test": "SVHN", "cifar100_test": "C100"}
 
-plt.rcParams.update({
-    "figure.facecolor": "white", "axes.facecolor": "white", "savefig.facecolor": "white",
-    "text.color": TEXT, "axes.labelcolor": TEXT, "axes.edgecolor": TEXT_2,
-    "xtick.color": TEXT_2, "ytick.color": TEXT_2, "axes.grid": True, "grid.color": GRID,
-    "grid.linewidth": 0.8, "axes.spines.top": False, "axes.spines.right": False,
-    "font.size": 10, "axes.titlesize": 10.5, "legend.frameon": False,
-})
-
-
-def arm_of(name: str) -> str:
-    # Claim 3 runs: dmnist_sn_seed0; runs without residual connections: no_residual_sn_seed0
-    base = name.removeprefix("dmnist_").removeprefix("no_residual_")
-    for arm in ARMS:
-        if base.startswith(arm + "_"):
-            return arm
-    raise ValueError(f"run '{name}': name must start with 'sn_' or 'nosn_' (after an optional 'dmnist_' or "
-                     "'no_residual_') to tell its arm")
-
-
-@dataclass
-class Run:
-    run_dir: Path
-    results_dir: Path
-    name: str = field(init=False)
-    arm: str = field(init=False)
-
-    def __post_init__(self):
-        self.name = self.run_dir.name
-        self.arm = arm_of(self.name)
-
-    @property
-    def log(self) -> list:
-        return read_log(self.run_dir / "log.jsonl")
-
-    @property
-    def results(self):
-        path = self.results_dir / "results.json"
-        return json.loads(path.read_text()) if path.exists() else None
-
-    @property
-    def has_features(self) -> bool:
-        return all((self.results_dir / "features" / f"{n}.npz").exists() for n in ["cifar10_train", *SETS])
-
-
-def read_log(path) -> list:
-    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
-
-
-def lr_drops(rows) -> list:
-    """Epoch counts after which the learning rate dropped.
-
-    train.py logs the LR *after* scheduler.step(), i.e. the rate the next epoch will use, so a
-    change first seen in the record for 0-indexed epoch e means epochs 0..e ran at the old rate:
-    the drop is after e + 1 epochs (150 and 250 for milestones [150, 250]).
-    """
-    return [r["epoch"] + 1 for prev, r in zip(rows, rows[1:]) if r["lr"] < prev["lr"]]
-
-
-def seed_styles(runs) -> dict:
-    """Line style per run: within each arm, runs get solid, dashed, dotted in the order given."""
-    seen, styles = {}, {}
-    for run in runs:
-        i = seen.get(run.arm, 0)
-        seen[run.arm] = i + 1
-        styles[run.name] = SEED_STYLES[i % len(SEED_STYLES)]
-    return styles
-
-
-def plot_training(runs, path):
-    fig, (ax_loss, ax_train, ax_test) = plt.subplots(1, 3, figsize=(13, 4.2), layout="constrained")
-    styles = seed_styles(runs)
-    drops, last_epoch = set(), 0
-    for run in runs:
-        rows = run.log
-        drops.update(lr_drops(rows))
-        color, ls = ARMS[run.arm][1], styles[run.name]
-        x = [r["epoch"] + 1 for r in rows]
-        last_epoch = max(last_epoch, max(x))
-        ax_loss.plot(x, [r["train_loss"] for r in rows], color=color, ls=ls, lw=1.8, label=run.name)
-        ax_train.plot(x, [100 * r["train_acc"] for r in rows], color=color, ls=ls, lw=1.8)
-        test = [(r["epoch"] + 1, 100 * r["test_acc"]) for r in rows if "test_acc" in r]
-        ax_test.plot(*zip(*test), color=color, ls=ls, lw=1.8, marker="o", ms=3.5)
-
-    ax_loss.set_yscale("log")
-    ax_loss.set_ylabel("Cross-entropy loss (log scale)")
-    ax_loss.set_title("Training loss")
-    ax_train.set_ylabel("Accuracy (%)")
-    ax_train.set_title("Training accuracy")
-    ax_test.set_ylabel("Accuracy (%)")
-    ax_test.set_title("Test accuracy (logged every 10 epochs)")
-    # LR labels where the panels have no data: top of the loss panel, bottom of the accuracy panels.
-    for ax, y, va in ((ax_loss, 1, "top"), (ax_train, 0, "bottom"), (ax_test, 0, "bottom")):
-        ax.set_xlabel("Epochs completed")
-        ax.set_xlim(0, last_epoch)
-        for e in sorted(drops):
-            ax.axvline(e, color=TEXT_2, ls=":", lw=1.2)
-            ax.annotate(f"LR ÷10 at {e}", (e, y), xycoords=("data", "axes fraction"),
-                        xytext=(3, -3 if va == "top" else 3), textcoords="offset points", va=va,
-                        fontsize=8, color=TEXT_2)
-    fig.legend(loc="outside lower center", ncol=min(len(runs), 6))
-    fig.suptitle("Training curves (blue: SN, orange: no SN; line style: seed)")
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-
 
 def load_scores(results_dir):
-    """Recompute evaluate.py's uncertainty scores from the cached features (higher = more uncertain)."""
-    results_dir = Path(results_dir)
-    res = json.loads((results_dir / "results.json").read_text())
-    feats = {name: np.load(results_dir / "features" / f"{name}.npz") for name in ["cifar10_train", *SETS]}
-    train = feats["cifar10_train"]
-    gda = GaussianDensity(res["covariance"]).fit(train["features"], train["labels"], classes=np.arange(10))
-    if len(train["labels"]) != res["gda_fit_images"] or gda.jitter_ != res["gda_jitter"]:
+    """Refit the density from the cached features and recompute evaluate.py's uncertainty scores
+    (higher = more uncertain), checking them against results.json."""
+    results = json.loads((Path(results_dir) / "results.json").read_text())
+    _, train_features, train_labels = load_cached_features(results_dir, "cifar10_train")
+    gda = GaussianDensity(results["covariance"]).fit(train_features, train_labels, classes=np.arange(10))
+    if len(train_labels) != results["gda_fit_images"] or gda.jitter_ != results["gda_jitter"]:
         raise RuntimeError(f"{results_dir}: GDA refit does not match results.json: are the features from this run?")
 
     log_density, scores = {}, {}
     for name in SETS:
-        probs = softmax(feats[name]["logits"])
-        log_density[name] = gda.log_density(feats[name]["features"])
-        scores[name] = {"softmax_entropy": entropy(probs), "msp": -probs.max(1), "gda_density": -log_density[name]}
+        logits, features, _ = load_cached_features(results_dir, name)
+        log_density[name] = gda.log_density(features)
+        scores[name] = softmax_and_density_scores(logits, log_density[name])
 
-    for ood, by_score in res["ood_auroc"].items():
-        for s, reported in by_score.items():
-            got = ood_auroc(scores["cifar10_test"][s], scores[ood][s])
-            if abs(got - reported) > 1e-6:
-                raise RuntimeError(f"{results_dir}: AUROC {ood}/{s} recomputed {got:.6f}, results.json {reported:.6f}")
-    return res, log_density, scores
+    for ood, reported in results["ood_auroc"].items():
+        recomputed = auroc_per_score(scores["cifar10_test"], scores[ood])
+        for score in reported:
+            if abs(recomputed[score] - reported[score]) > 1e-6:
+                raise RuntimeError(f"{results_dir}: AUROC {ood}/{score} recomputed {recomputed[score]:.6f}, "
+                                   f"results.json {reported[score]:.6f}")
+    return log_density, scores
 
 
 def plot_density_grid(densities, path):
@@ -293,18 +180,17 @@ def main():
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    runs = sorted((Run(Path(d), Path(args.results_root) / Path(d).name) for d in args.runs),
-                  key=lambda r: (list(ARMS).index(r.arm), r.name))
+    runs = find_runs(args.runs, args.results_root)
 
     plot_training(runs, out / "training.png")
     print(f"wrote {out / 'training.png'}")
 
     densities = []
     for run in runs:
-        if not run.has_features:
+        if not run.has_features(["cifar10_train", *SETS]):
             print(f"{run.name}: no cached features in {run.results_dir / 'features'}; skipping its histogram and ROC")
             continue
-        _, log_density, scores = load_scores(run.results_dir)
+        log_density, scores = load_scores(run.results_dir)
         densities.append((run, log_density))
         path = out / f"roc_{run.name}.png"
         plot_roc(scores, f"{run.name} ({ARMS[run.arm][0]}): OOD detection ROC (positive = OOD)", path)

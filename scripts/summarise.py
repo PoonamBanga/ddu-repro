@@ -15,6 +15,24 @@ from pathlib import Path
 import numpy as np
 
 
+def collect_rows(runs) -> dict:
+    """{row name: [value per run]} for every number the runs' results.json files share."""
+    first = runs[0]
+    rows = {key: [run[key] for run in runs]
+            for key in ("test_accuracy", "test_ece", "mnist_test_accuracy") if key in first}
+    for ood, scores in first["ood_auroc"].items():
+        for score in scores:
+            rows[f"auroc[{ood}][{score}]"] = [run["ood_auroc"][ood][score] for run in runs]
+    # Claim 3 (evaluate_dirty_mnist.py) only
+    for pair, scores in first.get("claim3_auroc", {}).items():
+        for score in scores:
+            rows[f"claim3_auroc[{pair}][{score}]"] = [run["claim3_auroc"][pair][score] for run in runs]
+    spearman = "claim3_spearman_vs_label_entropy"
+    for score in first.get(spearman, {}):
+        rows[f"{spearman}[{score}]"] = [run[spearman][score] for run in runs]
+    return rows
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("dirs", nargs="+")
@@ -22,25 +40,13 @@ def main():
     args = p.parse_args()
 
     runs = [json.loads((Path(d) / "results.json").read_text()) for d in args.dirs]
-    rows = {k: [r[k] for r in runs] for k in ("test_accuracy", "test_ece", "mnist_test_accuracy") if k in runs[0]}
-    for ood, by_score in runs[0]["ood_auroc"].items():
-        for score in by_score:
-            rows[f"auroc[{ood}][{score}]"] = [r["ood_auroc"][ood][score] for r in runs]
-    # Claim 3 (evaluate_dirty_mnist.py) only
-    for key in ("claim3_auroc",):
-        for pair, by_score in runs[0].get(key, {}).items():
-            for score in by_score:
-                rows[f"{key}[{pair}][{score}]"] = [r[key][pair][score] for r in runs]
-    for score in runs[0].get("claim3_spearman_vs_label_entropy", {}):
-        rows[f"claim3_spearman_vs_label_entropy[{score}]"] = [r["claim3_spearman_vs_label_entropy"][score]
-                                                              for r in runs]
-
-    width = max(48, *(len(k) for k in rows))
+    rows = collect_rows(runs)
+    width = max(48, *(len(name) for name in rows))
     print(f"{args.label} (n={len(runs)} runs)")
-    for k, v in rows.items():
-        v = np.asarray(v) * (1 if "spearman" in k else 100)
-        std = f"{v.std(ddof=1):5.2f}" if len(v) > 1 else "  n/a"  # one run has no spread; don't print 0.00
-        print(f"  {k:{width}s} {v.mean():6.2f} ± {std}")
+    for name, values in rows.items():
+        values = np.asarray(values) * (1 if "spearman" in name else 100)
+        std = f"{values.std(ddof=1):5.2f}" if len(values) > 1 else "  n/a"  # one run has no spread; don't print 0.00
+        print(f"  {name:{width}s} {values.mean():6.2f} ± {std}")
 
 
 if __name__ == "__main__":

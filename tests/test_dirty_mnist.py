@@ -14,9 +14,9 @@ import torch.nn as nn  # noqa: E402
 from torch.utils.data import ConcatDataset, Subset, TensorDataset  # noqa: E402
 
 import ddu.data as data_mod  # noqa: E402
-from ddu import claim3  # noqa: E402
-from ddu.data import (AmbiguousMNIST, MNIST_MEAN, MNIST_STD, ambiguous_mnist_unique,  # noqa: E402
-                      dirty_mnist_parts, train_indices)
+from ddu import dirty_mnist_metrics  # noqa: E402
+from ddu.data import (AmbiguousMNIST, MNIST_MEAN, MNIST_STD, load_ambiguous_mnist,  # noqa: E402
+                      locate_dirty_mnist_items, train_indices)
 from ddu.models import ResNet18, conv_operator_norm, make_conv  # noqa: E402
 from ddu.utils import build_model  # noqa: E402
 
@@ -55,7 +55,7 @@ def test_ambiguous_mnist_repeats_each_image_once_per_label_in_official_order(tmp
 
 def test_ambiguous_mnist_test_split_is_the_second_half(tmp_path, no_md5):
     samples, labels = write_fake_amnist(tmp_path)
-    x, y = ambiguous_mnist_unique(str(tmp_path), train=False, download=False)
+    x, y = load_ambiguous_mnist(str(tmp_path), train=False, download=False)
     assert torch.allclose(x, (samples[20:] - MNIST_MEAN) / MNIST_STD)
     assert torch.equal(y, labels[20:])
 
@@ -64,23 +64,23 @@ def test_ambiguous_mnist_rejects_unnormalised_pixels(tmp_path, no_md5):
     torch.save(torch.rand(4, 1, 28, 28) * 255, tmp_path / "amnist_samples.pt")
     torch.save(torch.zeros(4, K, dtype=torch.long), tmp_path / "amnist_labels.pt")
     with pytest.raises(ValueError, match=r"\[0, 1\]"):
-        ambiguous_mnist_unique(str(tmp_path), train=True, download=False)
+        load_ambiguous_mnist(str(tmp_path), train=True, download=False)
 
 
-def test_dirty_mnist_parts_match_the_concatenated_dataset(tmp_path, no_md5):
+def test_located_items_match_the_concatenated_dataset(tmp_path, no_md5):
     write_fake_amnist(tmp_path)
     n_mnist = 30
     mnist = TensorDataset(torch.randn(n_mnist, 1, 28, 28), torch.randint(0, 10, (n_mnist,)))
     amb = AmbiguousMNIST(str(tmp_path), train=True, download=False)
     dirty = ConcatDataset([mnist, amb])
     idx = train_indices(23, seed=4, n=len(dirty))
-    is_mnist, row, col = dirty_mnist_parts(idx, n_mnist, K)
+    is_mnist, row, col = locate_dirty_mnist_items(idx, n_mnist, K)
     for i, (m, r, c) in zip(idx, zip(is_mnist, row, col)):
         x, y = dirty[i]
         if m:
             assert torch.equal(x, mnist.tensors[0][r]) and y == mnist.tensors[1][r]
         else:
-            assert torch.equal(x, amb.x[r]) and y == amb.labels[r, c]
+            assert torch.equal(x, amb.images[r]) and y == amb.labels[r, c]
 
 
 def test_dirty_mnist_split_holds_out_ten_percent():
@@ -138,8 +138,8 @@ def _fake_features(seed=0, n=60, d=6):
 
 def test_claim3_metrics_show_the_expected_pattern_on_fake_features():
     data = _fake_features()
-    gda = claim3.fit_gda(data, None)
-    res = claim3.results(data, gda, claim3.scores(data, gda))
+    gda = dirty_mnist_metrics.fit_gda(data, None)
+    res = dirty_mnist_metrics.compute_results(data, gda, dirty_mnist_metrics.score_test_sets(data, gda))
     a = res["claim3_auroc"]
     assert a["mnist_vs_ambiguous"]["softmax_entropy"] > 0.95       # entropy sees ambiguity
     assert a["ambiguous_vs_fashion_mnist"]["softmax_entropy"] < 0.1  # ...but not OOD
@@ -148,9 +148,9 @@ def test_claim3_metrics_show_the_expected_pattern_on_fake_features():
     assert res["gda_fit_pairs"] == 600 + 60 * K
 
 
-def test_fit_set_uses_each_ambiguous_label_once():
+def test_density_fit_pairs_use_each_ambiguous_label_once():
     data = _fake_features()
-    feats, labels = claim3.fit_set(data, None)
+    feats, labels = dirty_mnist_metrics.density_fit_pairs(data, None)
     amb_labels = data["amnist_train"][2]
     assert len(labels) == 600 + 60 * K
     assert np.array_equal(labels[600:], amb_labels.reshape(-1))
@@ -159,11 +159,11 @@ def test_fit_set_uses_each_ambiguous_label_once():
 
 def test_dirty_test_set_repeats_ambiguous_images_like_the_official_test_set():
     data = _fake_features()
-    gda = claim3.fit_gda(data, None)
-    res = claim3.results(data, gda, claim3.scores(data, gda))
+    gda = dirty_mnist_metrics.fit_gda(data, None)
+    res = dirty_mnist_metrics.compute_results(data, gda, dirty_mnist_metrics.score_test_sets(data, gda))
     # accuracy over MNIST test + each ambiguous image once per label
-    probs_m = claim3.softmax(data["mnist_test"][0])
-    probs_a = claim3.softmax(data["amnist_test"][0])
+    probs_m = dirty_mnist_metrics.softmax(data["mnist_test"][0])
+    probs_a = dirty_mnist_metrics.softmax(data["amnist_test"][0])
     pred = np.concatenate([probs_m.argmax(1), np.repeat(probs_a.argmax(1), K)])
     truth = np.concatenate([data["mnist_test"][2], data["amnist_test"][2].reshape(-1)])
     assert res["test_accuracy"] == pytest.approx((pred == truth).mean())
@@ -171,7 +171,7 @@ def test_dirty_test_set_repeats_ambiguous_images_like_the_official_test_set():
 
 def test_label_entropy():
     labels = np.array([[3] * K, [0, 1] * (K // 2)])
-    assert np.allclose(claim3.label_entropy(labels), [0.0, np.log(2)])
+    assert np.allclose(dirty_mnist_metrics.label_entropy(labels), [0.0, np.log(2)])
 
 
 # --- end to end -----------------------------------------------------------------------------------
@@ -187,7 +187,7 @@ def test_train_evaluate_plot_end_to_end_on_fake_data(tmp_path, monkeypatch, no_m
         n = 64 if train else 32
         return torch.randn(n, 1, 28, 28, generator=g), torch.randint(0, 10, (n,), generator=g)
 
-    monkeypatch.setattr(data_mod, "mnist_tensors", fake_mnist)
+    monkeypatch.setattr(data_mod, "load_mnist", fake_mnist)
     run, res = tmp_path / "runs" / "dmnist_sn_seed0", tmp_path / "results" / "dmnist_sn_seed0"
 
     def run_script(name, *argv):

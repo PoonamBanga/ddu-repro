@@ -1,3 +1,4 @@
+"""Seeding, run-name check, checkpoint loading, and feature extraction with a cache on disk."""
 from __future__ import annotations
 
 import random
@@ -81,13 +82,36 @@ def load_model_from_checkpoint(path: str, device="cpu") -> ResNet18:
 
 
 @torch.no_grad()
-def extract(model, loader, device):
+def extract_features(model, loader, device):
     """Run the model once; return logits, penultimate features and labels as numpy arrays."""
     model.eval()
-    logits, feats, labels = [], [], []
-    for x, y in loader:
-        f = model.features(x.to(device, non_blocking=device.type == "cuda"))  # unsafe on Apple MPS
-        logits.append(model.fc(f).float().cpu())
-        feats.append(f.float().cpu())
-        labels.append(y)
-    return torch.cat(logits).numpy(), torch.cat(feats).numpy(), torch.cat(labels).numpy()
+    all_logits, all_features, all_labels = [], [], []
+    for images, labels in loader:
+        features = model.features(images.to(device, non_blocking=device.type == "cuda"))  # unsafe on Apple MPS
+        all_logits.append(model.fc(features).float().cpu())
+        all_features.append(features.float().cpu())
+        all_labels.append(labels)
+    return torch.cat(all_logits).numpy(), torch.cat(all_features).numpy(), torch.cat(all_labels).numpy()
+
+
+def feature_cache_path(results_dir, set_name: str) -> Path:
+    return Path(results_dir) / "features" / f"{set_name}.npz"
+
+
+def load_cached_features(results_dir, set_name: str):
+    """(logits, features, labels) of one image set, as saved by the evaluate scripts."""
+    cached = np.load(feature_cache_path(results_dir, set_name))
+    return cached["logits"], cached["features"], cached["labels"]
+
+
+def load_or_extract_features(results_dir, set_name: str, model, make_loader, device):
+    """Read one image set's (logits, features, labels) from the cache, or run the model and cache them.
+    make_loader is a function, so that a cached set needs no dataset."""
+    path = feature_cache_path(results_dir, set_name)
+    if path.exists():
+        return load_cached_features(results_dir, set_name)
+    logits, features, labels = extract_features(model, make_loader(), device)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, logits=logits, features=features, labels=labels)
+    print(f"extracted {set_name}: {len(labels)} images")
+    return logits, features, labels

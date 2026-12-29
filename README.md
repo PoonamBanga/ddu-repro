@@ -377,7 +377,9 @@ ddu/
   gmm.py        class-conditional Gaussian density (shared with failure-transfer)
   data.py       CIFAR-10 / SVHN / CIFAR-100 loaders, official normalisation, 45k/5k split
   metrics.py    entropy, AUROC, ECE
-  utils.py      seeding, checkpoint loading, feature extraction
+  dirty_mnist_metrics.py  the Claim 3 metrics
+  plotting.py   style, run lookup and training curves, shared by the two plot scripts
+  utils.py      seeding, checkpoint loading, feature extraction and cache
 scripts/
   train.py              one training run (resumable)
   evaluate.py           accuracy, ECE, OOD AUROC; caches logits and features
@@ -397,7 +399,7 @@ tests/                         CPU unit tests (pytest), incl. exact checks of th
 Run names: `sn_seed0` / `nosn_seed0` are the CIFAR-10 runs with and without spectral normalisation;
 the prefix `dmnist_` means Dirty-MNIST and `no_residual_` means no residual connections.
 
-Claim 3 adds `ddu/claim3.py` (its metrics, shared by the evaluate and plot scripts),
+Claim 3 adds `ddu/dirty_mnist_metrics.py` (its metrics, shared by the evaluate and plot scripts),
 `scripts/evaluate_dirty_mnist.py` and `scripts/plot_dirty_mnist.py`; `train.py --dataset dirty_mnist`
 trains the model, and `ddu/data.py` has the MNIST, Fashion-MNIST and Ambiguous-MNIST loaders.
 

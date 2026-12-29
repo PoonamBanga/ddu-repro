@@ -17,9 +17,20 @@ def entropy(probs) -> np.ndarray:
 
 def ood_auroc(id_uncertainty, ood_uncertainty) -> float:
     """AUROC for telling OOD (positive) from in-distribution, using an uncertainty score."""
-    y = np.concatenate([np.zeros(len(id_uncertainty)), np.ones(len(ood_uncertainty))])
-    s = np.concatenate([id_uncertainty, ood_uncertainty])
-    return float(roc_auc_score(y, s))
+    is_ood = np.concatenate([np.zeros(len(id_uncertainty)), np.ones(len(ood_uncertainty))])
+    uncertainty = np.concatenate([id_uncertainty, ood_uncertainty])
+    return float(roc_auc_score(is_ood, uncertainty))
+
+
+def softmax_and_density_scores(logits, log_density) -> dict:
+    """The three uncertainty scores compared on CIFAR-10, for one test set (higher = more uncertain)."""
+    probs = softmax(logits)
+    return {"softmax_entropy": entropy(probs), "msp": -probs.max(1), "gda_density": -log_density}
+
+
+def auroc_per_score(id_scores: dict, ood_scores: dict) -> dict:
+    """ood_auroc for each score name; both arguments map a score name to one value per image."""
+    return {name: ood_auroc(id_scores[name], ood_scores[name]) for name in ood_scores}
 
 
 def accuracy(probs, labels) -> float:
@@ -28,12 +39,12 @@ def accuracy(probs, labels) -> float:
 
 def expected_calibration_error(probs, labels, n_bins: int = 15) -> float:
     probs = np.asarray(probs)
-    conf = probs.max(1)
+    confidence = probs.max(1)
     correct = probs.argmax(1) == np.asarray(labels)
     edges = np.linspace(0.0, 1.0, n_bins + 1)
     ece = 0.0
     for lo, hi in zip(edges[:-1], edges[1:]):
-        mask = (conf > lo) & (conf <= hi)
-        if mask.any():
-            ece += mask.mean() * abs(correct[mask].mean() - conf[mask].mean())
+        in_bin = (confidence > lo) & (confidence <= hi)
+        if in_bin.any():
+            ece += in_bin.mean() * abs(correct[in_bin].mean() - confidence[in_bin].mean())
     return float(ece)

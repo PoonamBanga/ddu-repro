@@ -1,15 +1,14 @@
 import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("matplotlib")
+from ddu import plotting  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("plot", Path(__file__).resolve().parents[1] / "scripts" / "plot.py")
 plot = importlib.util.module_from_spec(_spec)
-sys.modules["plot"] = plot  # dataclasses look their module up here
 _spec.loader.exec_module(plot)
 
 
@@ -18,18 +17,18 @@ def test_lr_drops_are_reported_as_epochs_completed():
     # epoch 2 already shows the lower rate, although epochs 0, 1, 2 (three epochs) ran at 0.1.
     lrs = [0.1, 0.1, 0.01, 0.01, 0.001, 0.001]
     rows = [{"epoch": e, "lr": lr} for e, lr in enumerate(lrs)]
-    assert plot.lr_drops(rows) == [3, 5]
+    assert plotting.lr_drops(rows) == [3, 5]
 
 
 def test_lr_drops_ignore_a_constant_rate():
-    assert plot.lr_drops([{"epoch": e, "lr": 0.1} for e in range(4)]) == []
+    assert plotting.lr_drops([{"epoch": e, "lr": 0.1} for e in range(4)]) == []
 
 
 def test_arm_is_read_from_the_run_name():
-    assert plot.arm_of("sn_seed0") == "sn"
-    assert plot.arm_of("nosn_seed2") == "nosn"
+    assert plotting.arm_of("sn_seed0") == "sn"
+    assert plotting.arm_of("nosn_seed2") == "nosn"
     with pytest.raises(ValueError):
-        plot.arm_of("ensemble_nosn")
+        plotting.arm_of("ensemble_nosn")
 
 
 def _fake_run(tmp_path, name, lr_drop_at=3, epochs=5):
@@ -42,18 +41,18 @@ def _fake_run(tmp_path, name, lr_drop_at=3, epochs=5):
             if e % 2:
                 rec["test_acc"] = 0.4 + 0.1 * e
             f.write(json.dumps(rec) + "\n")
-    return plot.Run(run_dir, tmp_path / "results" / name)
+    return plotting.Run(run_dir, tmp_path / "results" / name)
 
 
 def test_seeds_get_line_styles_within_each_arm(tmp_path):
     runs = [_fake_run(tmp_path, n) for n in ["sn_seed0", "sn_seed1", "nosn_seed0"]]
-    assert plot.seed_styles(runs) == {"sn_seed0": "-", "sn_seed1": "--", "nosn_seed0": "-"}
+    assert plotting.seed_styles(runs) == {"sn_seed0": "-", "sn_seed1": "--", "nosn_seed0": "-"}
 
 
 def test_training_plot_writes_a_png(tmp_path):
     runs = [_fake_run(tmp_path, n) for n in ["sn_seed0", "nosn_seed0"]]
     path = tmp_path / "training.png"
-    plot.plot_training(runs, path)
+    plotting.plot_training(runs, path)
     assert path.stat().st_size > 0
 
 

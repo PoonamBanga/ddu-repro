@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import torch
 import torchvision.transforms as T
 from torch.utils.data import ConcatDataset, DataLoader, Dataset, Subset, TensorDataset
@@ -24,6 +25,13 @@ from torchvision.datasets.utils import check_integrity, download_url
 CIFAR10_MEAN = (0.4914, 0.4822, 0.4465)
 CIFAR10_STD = (0.2023, 0.1994, 0.2010)
 
+# Training-set sizes, for the train/validation split.
+TRAIN_SIZES = {"cifar10": 50000, "dirty_mnist": 120000}
+
+
+# ---------------------------------------------------------------------------------------------
+# Loading any dataset by name
+# ---------------------------------------------------------------------------------------------
 
 def train_transform():
     return T.Compose([
@@ -43,26 +51,21 @@ def get_dataset(name: str, root: str, train: bool, augment: bool = False) -> Dat
         if augment:
             raise ValueError(f"{name}: no augmentation, as in the official Dirty-MNIST code")
         return MNIST_FAMILY[name](root, train)
-    tf = train_transform() if augment else test_transform()
+    transform = train_transform() if augment else test_transform()
     if name == "cifar10":
-        return datasets.CIFAR10(root, train=train, transform=tf, download=True)
+        return datasets.CIFAR10(root, train=train, transform=transform, download=True)
     if name == "cifar100":
-        return datasets.CIFAR100(root, train=train, transform=tf, download=True)
+        return datasets.CIFAR100(root, train=train, transform=transform, download=True)
     if name == "svhn":
-        return datasets.SVHN(root, split="train" if train else "test", transform=tf, download=True)
+        return datasets.SVHN(root, split="train" if train else "test", transform=transform, download=True)
     raise ValueError(f"unknown dataset {name}")
 
 
 def holdout_split(n: int, holdout: int, seed: int):
     """Indices for (train, held-out validation). The official code trains on 45,000 CIFAR-10
     images and holds out 5,000 (val_size=0.1, split seeded by the run seed)."""
-    import numpy as np
     perm = np.random.RandomState(seed).permutation(n)
     return sorted(perm[holdout:].tolist()), sorted(perm[:holdout].tolist())
-
-
-# Training-set sizes, for the train/validation split.
-TRAIN_SIZES = {"cifar10": 50000, "dirty_mnist": 120000}
 
 
 def train_indices(holdout: int, seed: int, n: int = TRAIN_SIZES["cifar10"]):
@@ -77,12 +80,12 @@ def train_indices(holdout: int, seed: int, n: int = TRAIN_SIZES["cifar10"]):
 
 def get_loader(name: str, root: str, train: bool, batch_size: int, augment: bool = False,
                shuffle: bool = False, num_workers: int = 2, limit: int = 0, indices=None) -> DataLoader:
-    ds = get_dataset(name, root, train, augment)
+    dataset = get_dataset(name, root, train, augment)
     if indices is not None:
-        ds = Subset(ds, indices)
+        dataset = Subset(dataset, indices)
     if limit:
-        ds = Subset(ds, range(min(limit, len(ds))))
-    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers,
+        dataset = Subset(dataset, range(min(limit, len(dataset))))
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers,
                       pin_memory=True, drop_last=False)
 
 
@@ -101,20 +104,20 @@ AMNIST_FILES = {"amnist_samples.pt": "4f7865093b1d28e34019847fab917722",
                 "amnist_labels.pt": "3bfc055a9f91a76d8d493e8b898c3c95"}
 
 
-def _normalise(x01: torch.Tensor) -> torch.Tensor:
+def _normalise_mnist(pixels: torch.Tensor) -> torch.Tensor:
     """Pixels in [0, 1], shape (N, 28, 28) or (N, 1, 28, 28) -> normalised float (N, 1, 28, 28)."""
-    return ((x01.float().reshape(-1, 1, 28, 28) - MNIST_MEAN) / MNIST_STD).contiguous()
+    return ((pixels.float().reshape(-1, 1, 28, 28) - MNIST_MEAN) / MNIST_STD).contiguous()
 
 
-def mnist_tensors(name: str, root: str, train: bool):
+def load_mnist(name: str, root: str, train: bool):
     """MNIST or Fashion-MNIST as normalised tensors, like the official FastMNIST: the whole set is
     preprocessed once instead of image by image. Returns (x (N, 1, 28, 28), labels (N,))."""
-    cls = {"mnist": datasets.MNIST, "fashion_mnist": datasets.FashionMNIST}[name]
-    ds = cls(root, train=train, download=True)
-    return _normalise(ds.data.float() / 255.0), ds.targets.long()
+    dataset_class = {"mnist": datasets.MNIST, "fashion_mnist": datasets.FashionMNIST}[name]
+    dataset = dataset_class(root, train=train, download=True)
+    return _normalise_mnist(dataset.data.float() / 255.0), dataset.targets.long()
 
 
-def ambiguous_mnist_unique(root: str, train: bool, download: bool = True):
+def load_ambiguous_mnist(root: str, train: bool, download: bool = True):
     """The unique Ambiguous-MNIST images and their labels: (x (N, 1, 28, 28), labels (N, k)).
 
     The release has 12,000 images with k = 10 sampled labels each. The official loader repeats
@@ -122,22 +125,22 @@ def ambiguous_mnist_unique(root: str, train: bool, download: bool = True):
     the rest for test, i.e. the first 6,000 images are training images.
     """
     root = Path(root)
-    for fname, md5 in AMNIST_FILES.items():
-        if not check_integrity(str(root / fname), md5):
+    for filename, md5 in AMNIST_FILES.items():
+        if not check_integrity(str(root / filename), md5):
             if not download:
-                raise FileNotFoundError(f"{root / fname} missing or corrupt")
-            download_url(AMNIST_URL + fname, str(root), fname, md5)
+                raise FileNotFoundError(f"{root / filename} missing or corrupt")
+            download_url(AMNIST_URL + filename, str(root), filename, md5)
     samples = torch.load(root / "amnist_samples.pt", map_location="cpu")
     labels = torch.load(root / "amnist_labels.pt", map_location="cpu").long()
     if labels.ndim != 2 or samples.shape[0] != labels.shape[0] or samples[0].numel() != 28 * 28:
         raise ValueError(f"unexpected Ambiguous-MNIST shapes: samples {tuple(samples.shape)}, "
                          f"labels {tuple(labels.shape)}")
-    lo, hi = float(samples.min()), float(samples.max())
-    if lo < -1e-6 or hi > 1 + 1e-6:  # the official code normalises them like raw MNIST pixels
-        raise ValueError(f"Ambiguous-MNIST samples should be pixels in [0, 1]; got [{lo:.3f}, {hi:.3f}]")
+    lowest, highest = float(samples.min()), float(samples.max())
+    if lowest < -1e-6 or highest > 1 + 1e-6:  # the official code normalises them like raw MNIST pixels
+        raise ValueError(f"Ambiguous-MNIST samples should be pixels in [0, 1]; got [{lowest:.3f}, {highest:.3f}]")
     n_train = len(samples) // 2
-    sl = slice(None, n_train) if train else slice(n_train, None)
-    return _normalise(samples[sl]), labels[sl]
+    split = slice(None, n_train) if train else slice(n_train, None)
+    return _normalise_mnist(samples[split]), labels[split]
 
 
 class AmbiguousMNIST(Dataset):
@@ -146,24 +149,24 @@ class AmbiguousMNIST(Dataset):
     adds Gaussian noise with std 0.05 by default; DDU's copy of the loader does not)."""
 
     def __init__(self, root: str, train: bool, download: bool = True):
-        self.x, self.labels = ambiguous_mnist_unique(root, train, download)
-        self.k = self.labels.shape[1]
+        self.images, self.labels = load_ambiguous_mnist(root, train, download)
+        self.labels_per_image = self.labels.shape[1]
 
     def __len__(self):
-        return len(self.x) * self.k
+        return len(self.images) * self.labels_per_image
 
     def __getitem__(self, i):
-        j, c = divmod(i, self.k)
-        return self.x[j], self.labels[j, c]
+        image_index, label_index = divmod(i, self.labels_per_image)
+        return self.images[image_index], self.labels[image_index, label_index]
 
 
 def dirty_mnist(root: str, train: bool) -> Dataset:
     """MNIST followed by Ambiguous-MNIST (120,000 training, 70,000 test pairs), as the official
     ConcatDataset([mnist, AmbiguousMNIST])."""
-    return ConcatDataset([TensorDataset(*mnist_tensors("mnist", root, train)), AmbiguousMNIST(root, train)])
+    return ConcatDataset([TensorDataset(*load_mnist("mnist", root, train)), AmbiguousMNIST(root, train)])
 
 
-def dirty_mnist_parts(indices, n_mnist: int, k: int):
+def locate_dirty_mnist_items(indices, n_mnist: int, labels_per_image: int):
     """Where each Dirty-MNIST item comes from, without loading it.
 
     Returns (is_mnist, row, label_col) arrays: item i is MNIST image row[i] if is_mnist[i], else
@@ -171,17 +174,16 @@ def dirty_mnist_parts(indices, n_mnist: int, k: int):
     script extract features of each unique image once and still fit the density on exactly the
     (image, label) pairs the run trained on.
     """
-    import numpy as np
-    idx = np.asarray(indices)
-    is_mnist = idx < n_mnist
-    amb = idx - n_mnist
-    row = np.where(is_mnist, idx, amb // k)
-    col = np.where(is_mnist, -1, amb % k)
-    return is_mnist, row, col
+    indices = np.asarray(indices)
+    is_mnist = indices < n_mnist
+    ambiguous_index = indices - n_mnist
+    row = np.where(is_mnist, indices, ambiguous_index // labels_per_image)
+    label_col = np.where(is_mnist, -1, ambiguous_index % labels_per_image)
+    return is_mnist, row, label_col
 
 
 MNIST_FAMILY = {
-    "mnist": lambda root, train: TensorDataset(*mnist_tensors("mnist", root, train)),
-    "fashion_mnist": lambda root, train: TensorDataset(*mnist_tensors("fashion_mnist", root, train)),
+    "mnist": lambda root, train: TensorDataset(*load_mnist("mnist", root, train)),
+    "fashion_mnist": lambda root, train: TensorDataset(*load_mnist("fashion_mnist", root, train)),
     "dirty_mnist": dirty_mnist,
 }

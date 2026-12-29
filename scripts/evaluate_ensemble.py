@@ -19,9 +19,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
 
-from ddu.metrics import accuracy, entropy, expected_calibration_error, ood_auroc, softmax  # noqa: E402
+from ddu.metrics import (accuracy, auroc_per_score, entropy, expected_calibration_error,  # noqa: E402
+                         softmax)
+from ddu.utils import load_cached_features  # noqa: E402
 
-SETS = ["cifar10_test", "svhn_test", "cifar100_test"]
+OOD_SETS = ["svhn_test", "cifar100_test"]
+
+
+def ensemble_scores(member_probs):
+    """Uncertainty scores of an ensemble from its members' softmax, shape (members, images, classes)."""
+    predictive_entropy = entropy(member_probs.mean(0))
+    expected_entropy = np.mean([entropy(probs) for probs in member_probs], axis=0)
+    return {"predictive_entropy": predictive_entropy, "mutual_information": predictive_entropy - expected_entropy}
+
+
+def compute_results(members):
+    member_probs = {name: np.stack([softmax(load_cached_features(member, name)[0]) for member in members])
+                    for name in ["cifar10_test", *OOD_SETS]}
+    scores = {name: ensemble_scores(probs) for name, probs in member_probs.items()}
+    test_probs = member_probs["cifar10_test"].mean(0)
+    _, _, test_labels = load_cached_features(members[0], "cifar10_test")
+    return {
+        "members": members,
+        "test_accuracy": accuracy(test_probs, test_labels),
+        "test_ece": expected_calibration_error(test_probs, test_labels),
+        "ood_auroc": {ood: auroc_per_score(scores["cifar10_test"], scores[ood]) for ood in OOD_SETS},
+    }
 
 
 def main():
@@ -30,29 +53,7 @@ def main():
     p.add_argument("--out", required=True)
     args = p.parse_args()
 
-    scores, labels, mean_probs = {}, None, {}
-    for name in SETS:
-        member_probs = []
-        for m in args.members:
-            z = np.load(Path(m) / "features" / f"{name}.npz")
-            member_probs.append(softmax(z["logits"]))
-            labels = z["labels"] if name == "cifar10_test" else labels
-        member_probs = np.stack(member_probs)            # (M, N, C)
-        mean = member_probs.mean(0)
-        pred_entropy = entropy(mean)
-        expected_entropy = np.mean([entropy(pm) for pm in member_probs], axis=0)
-        scores[name] = {"predictive_entropy": pred_entropy, "mutual_information": pred_entropy - expected_entropy}
-        mean_probs[name] = mean
-
-    results = {
-        "members": args.members,
-        "test_accuracy": accuracy(mean_probs["cifar10_test"], labels),
-        "test_ece": expected_calibration_error(mean_probs["cifar10_test"], labels),
-        "ood_auroc": {
-            ood: {s: ood_auroc(scores["cifar10_test"][s], scores[ood][s]) for s in scores[ood]}
-            for ood in ["svhn_test", "cifar100_test"]
-        },
-    }
+    results = compute_results(args.members)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(results, indent=2))
