@@ -30,7 +30,7 @@ residual connections themselves did help: removing them made OOD detection worse
 
 ## Claims tested
 
-| Claim | What we test | Script |
+| Claim | What I test | Script |
 |---|---|---|
 | 1 | Feature density from a spectrally normalised network detects OOD (CIFAR-10 vs SVHN, vs CIFAR-100) about as well as a deep ensemble | `evaluate.py`, `evaluate_ensemble.py` |
 | 2 | Spectral normalisation is necessary; without it, density-based OOD detection gets worse | `evaluate.py` on the no-SN runs |
@@ -62,8 +62,8 @@ The study is finished; no more runs are planned.
 
 ## Results
 
-Every number here is copied from the output of a script, never typed by hand. The paper's target
-numbers are in
+My results here come from the scripts' output, and differences are calculated from them. The paper's
+target numbers are in
 [`report/hyperparameters.md`](report/hyperparameters.md#target-numbers-paper-v3-table-1-wideresnet-28-10-cifar-10).
 
 ### All six CIFAR-10 runs
@@ -103,7 +103,7 @@ What this says:
 - **GDA density beats softmax entropy** in 11 of the 12 (run, OOD set) pairs; the exception is
   `sn_seed2` on SVHN (92.74 vs 94.06). On average density is ahead by 0.73 (SVHN) and 1.33
   (CIFAR-100) points with SN, and 1.14 and 1.17 without.
-- **Claim 1 (DDU ≈ ensemble) does not hold in our setting.** The 3-member ensemble is ahead of
+- **Claim 1 (DDU ≈ ensemble) does not hold in my setting.** The 3-member ensemble is ahead of
   SN + GDA density by 0.97 points on SVHN (95.87 vs 94.90 ± 2.05) and 1.15 on CIFAR-100
   (91.34 vs 90.19 ± 0.40). On SVHN the gap is inside DDU's seed spread; on CIFAR-100 it is not.
 - **Claim 2 (SN is needed) is not supported.** SN and no SN are within noise of each other on both
@@ -115,7 +115,7 @@ What this says:
   clean. In both seed-2 models the SVHN features simply sit closer to the CIFAR-10 class Gaussians.
   Since the seed sets both the initialisation and the 45k/5k split, the same seed hurts both arms.
 
-Our ECE is computed **before** temperature scaling, while the paper's Table 1 ECE is **after** it,
+My ECE is computed **before** temperature scaling, while the paper's Table 1 ECE is **after** it,
 so the two are not comparable; see the ECE row in
 [`report/hyperparameters.md`](report/hyperparameters.md).
 
@@ -306,7 +306,7 @@ python scripts/plot.py runs/no_residual_sn_seed* runs/no_residual_nosn_seed* --o
 ```
 
 Claim 3, Dirty-MNIST. The official command trains ResNet-18 with `-sn --coeff 3.0` and no `-mod`;
-the no-SN arm is our addition, as a contrast:
+the no-SN arm is my addition, as a contrast:
 
 ```bash
 for seed in 0 1 2; do
@@ -335,23 +335,23 @@ All of these go in the report.
 2. **Ensemble:** 3 members instead of 5; **3 seeds** instead of 25 runs.
 3. **Train/val split:** 45k/5k like the official code, but different random indices. The Gaussian
    density is fitted on the same 45k training images, as in the official code.
-4. **Density:** we include class priors in the mixture; the official code does not. With balanced
+4. **Density:** I include class priors in the mixture; the official code does not. With balanced
    CIFAR-10 classes this is a constant shift and does not change AUROC.
 5. **Paper vs official README:** the README's SVHN AUROC for DDU (98.09) differs from paper v3
-   (97.86). The report must say which one we compare against.
-6. **Mixed precision:** we train with float16 autocast to save GPU time; the official code does
+   (97.86). The report must say which one I compare against.
+6. **Mixed precision:** I train with float16 autocast to save GPU time; the official code does
    not. The spectral norm itself is always computed in float32.
 7. **Dirty-MNIST schedule:** 50 epochs, LR ÷10 at 25 and 40, as paper appendix D.1 says. The
    official README's command passes no epoch flags, so it would train for the code's default 350.
 8. **Dirty-MNIST comparison models:** the paper's Figure 2 contrasts ResNet-18 + SN with LeNet and
-   VGG-16 (no SN). We contrast it with the same ResNet-18 without SN instead, and do not train
+   VGG-16 (no SN). I contrast it with the same ResNet-18 without SN instead, and do not train
    LeNet or VGG-16.
 9. **Dirty-MNIST split:** 108k/12k like the official code (10% held out), but the split is seeded
    by the run seed (the official loader uses `val_seed=1`), as for CIFAR-10.
 
 ## Problems & fixes log
 
-Every problem we hit, what caused it and how it was fixed. Newest first.
+Every problem I hit, what caused it and how it was fixed. Newest first.
 
 | Date | Problem | Cause | Fix | Status |
 |---|---|---|---|---|
@@ -425,7 +425,7 @@ are identical inputs, so their scores are repeated where the official compositio
 `results.json`:
 
 - `test_accuracy`, `test_ece`, `ood_auroc`: Dirty-MNIST test vs Fashion-MNIST, paper Table 9
-  (DDU: ECE 2.34, AUROC 83.01 with softmax entropy, 99.91 with feature density). Our ECE is before
+  (DDU: ECE 2.34, AUROC 83.01 with softmax entropy, 99.91 with feature density). My ECE is before
   temperature scaling.
 - `claim3_auroc`: the pattern behind the claim. Entropy should separate ambiguous from clean MNIST
   digits (`mnist_vs_ambiguous` high) but not ambiguous digits from Fashion-MNIST
